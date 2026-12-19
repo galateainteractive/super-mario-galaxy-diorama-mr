@@ -5,8 +5,8 @@
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.galateainteractive.galaxyquest.tabletopmr"
-    android:versionCode="37"
-    android:versionName="0.1.42-diorama-mr"
+    android:versionCode="45"
+    android:versionName="0.1.50-diorama-mr"
     android:installLocation="auto">
 
     <uses-sdk android:minSdkVersion="32" android:targetSdkVersion="34" />
