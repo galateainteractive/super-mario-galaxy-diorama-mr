@@ -3,7 +3,8 @@
 This fork opens Super Mario Galaxy as a transparent mixed-reality tabletop on
 Meta Quest 3 and Quest 3S. The marked galaxy sky is omitted while passthrough
 is active, leaving the level, characters and effects floating in the real
-room. Flights and cutscenes can still use the game's virtual screen.
+room. Real-time scripted scenes stay immersive by default; actual menus,
+pre-rendered movies and unsupported special views use the virtual screen.
 
 ## Diorama controls
 
@@ -11,6 +12,8 @@ room. Flights and cutscenes can still use the game's virtual screen.
 - Hold both grips and move both controllers to translate it.
 - With both grips held, spread or close the controllers to resize it.
 - With both grips held, turn the line between the controllers to rotate it.
+- The same placement gestures work with passthrough off, in Static Diorama
+  and the original moving presentation.
 - The existing right-stick camera/turn controls, gameplay buttons and laser
   pointer remain available. A manipulating hand is temporarily withheld from
   the game's grip/shake actions so placement does not trigger gameplay input.
@@ -34,6 +37,8 @@ position. Its Diorama MR additions include:
   that puts Mario upright again. Sudden pipe and zone warps recenter
   automatically; the normal Mario-following presentation remains available by
   turning this option off.
+- **Keep view on new level** optionally preserves the chosen position, scale
+  and angle across transitions instead of applying the automatic placement.
 - Movement remains headset-relative, including while Mario is underneath a
   planet in static mode.
 - **Spatial game audio** uses the headset as Galaxy's 3D sound listener while
@@ -52,6 +57,11 @@ position. Its Diorama MR additions include:
   The room tint is enabled by default; the rendered sky background is not.
 - The **Level** tab selects a galaxy and mission and enters it directly from
   gameplay. It is intended for testing and does not alter save progress.
+- **Immersive cutscenes** keeps real-time scripted scenes and galaxy arrivals
+  in the diorama and is enabled by default. **Stereoscopic 3D** is also enabled
+  by default for real-time 3D scenes shown on the virtual screen.
+- **Left-handed controls** moves Wii Remote pointing, tilt and shake to the
+  left hand, swaps the B/Z trigger roles and uses X to confirm pointer menus.
 
 Rendering uses dynamic resolution. **Lowest resolution** is the quality floor;
 the renderer raises resolution again when GPU time permits. Water-heavy worlds
@@ -63,7 +73,7 @@ it. Further optimization of water-heavy stages is planned.
 
 ## Installing beside standalone GalaxyQuest
 
-The test package is
+The package is
 `com.galateainteractive.galaxyquest.tabletopmr`, separate from the upstream
 `com.galaxy.quest`, so both APKs can remain installed. The self-contained
 Windows installer accepts a user-owned ISO, RVZ, WBFS or an already extracted

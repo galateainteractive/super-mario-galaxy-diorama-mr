@@ -53,17 +53,28 @@ game in VR through OpenXR.
   freely rotate and resize it around a stable pivot. Recenter places Mario in
   front at the widest view, and sudden pipe or zone warps recenter
   automatically. *Align static world* can turn the model around Mario until he
-  stands upright again.
+  stands upright again. The same grips remain available when passthrough is
+  disabled, in both Static Diorama and the moving presentation.
 - **The original moving presentation remains available.** Turning Static
   Diorama off makes the world follow Mario and rotate with his changing
-  gravity, as in the upstream GalaxyQuest diorama.
+  gravity, as in the upstream GalaxyQuest diorama. *Keep view on new level*
+  can preserve a player's chosen position, scale and angle across transitions.
 - **Headset-relative movement and spatial audio.** Movement remains intuitive
   around every side of a planet, while Mario and world sounds are positioned
   relative to the listener and retain a quiet minimum volume at long range.
 - **Mario gloves and a wrist HUD.** The game's own glove models follow the
   player's hands at a natural physical size. Small life, star-bit and
-  contextual counters sit above the hands during gameplay; dialogue and menus
+  contextual counters sit above the hands during gameplay. Narrative cards
+  remain together above the left hand long enough to read; dialogue and menus
   automatically return to the normal panel. Both options can be disabled.
+- **Immersive cutscenes by default.** Real-time scripted scenes and galaxy
+  arrivals remain inside the diorama whenever the game has a valid 3D scene.
+  Actual menus and pre-rendered movies continue to use the virtual screen,
+  where real-time 3D scenes are stereoscopic by default.
+- **Optional left-handed controls.** The Wii Remote pointer, tilt and shake can
+  move to the left controller. Its trigger then shoots star bits, the right
+  trigger becomes Z, and X confirms pointer menus while A remains jump and
+  talk during gameplay.
 - **Two independent passthrough treatments.** *Room color tint* keeps the real
   room visible and borrows the current world's palette; it is enabled by
   default. The optional *Sky background* instead restores a soft version of
@@ -84,9 +95,9 @@ game in VR through OpenXR.
 |---|---|---|
 | Presentation | TV picture from the game camera | A 3D diorama in front of you, or a giant 16:9 virtual screen |
 | Picture | 640x456 at 60 frames a second | Each eye rendered at about the headset's own resolution (it adapts to the load), shown at 120 Hz |
-| Pointing | Wii Remote pointer on the TV | A laser from the right controller that reaches into the world |
+| Pointing | Wii Remote pointer on the TV | A laser from the right controller, or the left in left-handed mode, that reaches into the world |
 | Spin | Shake the Wii Remote | B or Y, or a flick of either controller |
-| Star Ball and Ray | Tilt the Wii Remote | Tilt the right controller |
+| Star Ball and Ray | Tilt the Wii Remote | Tilt the Wii Remote hand: right by default, left in left-handed mode |
 | Cutscenes and dialogues | Skippable in some places | Hold A to skip any cutscene or a whole dialogue |
 | Luigi | After collecting all 120 stars | On any save file from the start |
 | Miis | Can be save file icons | Not available: pick one of the game's icons |
@@ -100,14 +111,16 @@ to the headset. If *Static Diorama* is turned off, the world instead follows
 Mario smoothly and rotates with his gravity so he remains upright. You look
 around with your own head, and the right stick turns the view in 45 degree
 steps. When scenery comes between you and Mario, the part in the way fades
-out. Galaxy intros, launch star flights and a few special views play on a big
-virtual screen, while the pause menu and HUD float on a panel in front of you.
+out. Real-time galaxy intros, scripted scenes and launch star flights remain
+immersive whenever their 3D scene is available. Actual menus, pre-rendered
+movies and a few special views use a virtual screen, while the pause menu and
+HUD float on a panel in front of you.
 
 **The giant screen.** The game starts as the mixed-reality diorama. Turn
 *Giant screen* on in the VR settings to play the whole game on a 16:9 screen
 from the original game camera, as on a TV. The settings panel also sets how
 far away the screen is: 4.5 m by default, farther for a TV seen from the
-couch, nearer for a cinema. Switch *Stereoscopic 3D* on there and
+couch, nearer for a cinema. *Stereoscopic 3D* is enabled by default, so
 each eye gets its own picture, as in a 3D cinema: the game's world gets
 real depth, far behind the screen and out in front of it (*3D depth* sets
 how much). Switch *Passthrough* on to see your own room around the screen
@@ -155,8 +168,8 @@ story and saves all come from the game's own code and your own game files.
 - A **computer** with about 16 GB free (10 GB if your disc is already
   extracted). The installer runs on **Windows**; macOS and Linux users can
   follow the [manual installation steps](#installing-manually) below.
-- The [**Windows installer**](https://github.com/galateainteractive/super-mario-galaxy-diorama-mr/releases/download/v0.1.42/Super-Mario-Galaxy-Diorama-MR-Installer-windows-x86_64.exe)
-  from the [Diorama MR v0.1.42 release](https://github.com/galateainteractive/super-mario-galaxy-diorama-mr/releases/tag/v0.1.42).
+- The [**Windows installer**](https://github.com/galateainteractive/super-mario-galaxy-diorama-mr/releases/download/v0.1.50/Super-Mario-Galaxy-Diorama-MR-Installer-windows-x86_64.exe)
+  from the [Diorama MR v0.1.50 release](https://github.com/galateainteractive/super-mario-galaxy-diorama-mr/releases/tag/v0.1.50).
   It includes the APK, converter, Python, DolphinTool and adb, so no separate
   downloads or terminal commands are needed.
 
@@ -169,7 +182,7 @@ story and saves all come from the game's own code and your own game files.
    [step 1 below](#1-turn-on-developer-mode-on-the-headset) or
    [Meta's setup guide](https://developers.meta.com/horizon/documentation/android-apps/enable-developer-mode).
 2. Download and open
-   [`Super-Mario-Galaxy-Diorama-MR-Installer-windows-x86_64.exe`](https://github.com/galateainteractive/super-mario-galaxy-diorama-mr/releases/download/v0.1.42/Super-Mario-Galaxy-Diorama-MR-Installer-windows-x86_64.exe).
+   [`Super-Mario-Galaxy-Diorama-MR-Installer-windows-x86_64.exe`](https://github.com/galateainteractive/super-mario-galaxy-diorama-mr/releases/download/v0.1.50/Super-Mario-Galaxy-Diorama-MR-Installer-windows-x86_64.exe).
 3. Click **Choose disc** and select your own Super Mario Galaxy ISO, RVZ or
    WBFS image. If you have already extracted the disc, select **Use extracted
    folder** and choose that folder or its `DATA` folder.
@@ -197,11 +210,11 @@ original steps below. You need three free programs on your computer:
 - [Dolphin](https://dolphin-emu.org/), which extracts the disc.
 
 You also need the two downloads of the
-[Diorama MR v0.1.42 release](https://github.com/galateainteractive/super-mario-galaxy-diorama-mr/releases/tag/v0.1.42):
+[Diorama MR v0.1.50 release](https://github.com/galateainteractive/super-mario-galaxy-diorama-mr/releases/tag/v0.1.50):
 
-- [`Super-Mario-Galaxy-Diorama-MR.apk`](https://github.com/galateainteractive/super-mario-galaxy-diorama-mr/releases/download/v0.1.42/Super-Mario-Galaxy-Diorama-MR.apk),
+- [`Super-Mario-Galaxy-Diorama-MR.apk`](https://github.com/galateainteractive/super-mario-galaxy-diorama-mr/releases/download/v0.1.50/Super-Mario-Galaxy-Diorama-MR.apk),
   the app;
-- [`Super-Mario-Galaxy-Diorama-MR-converter.zip`](https://github.com/galateainteractive/super-mario-galaxy-diorama-mr/releases/download/v0.1.42/Super-Mario-Galaxy-Diorama-MR-converter.zip),
+- [`Super-Mario-Galaxy-Diorama-MR-converter.zip`](https://github.com/galateainteractive/super-mario-galaxy-diorama-mr/releases/download/v0.1.50/Super-Mario-Galaxy-Diorama-MR-converter.zip),
   the Python scripts (`.py` files) that convert your game files and copy
   them to the headset.
 
