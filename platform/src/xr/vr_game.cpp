@@ -485,6 +485,10 @@ gpu::EfbTarget sEye[2], sSky[2], sSkyTint, sTintProbe, sHud, sFlat;
 bool sVrMode = false;
 vr::RigState sRig;
 vr::RigParams sRigParams;
+vr::RigParams sSavedDioramaRigParams;
+std::atomic<bool> sGalaxyQuestVr{false};
+
+vr::RigParams& dioramaSettingsRig() { return sGalaxyQuestVr.load() ? sSavedDioramaRigParams : sRigParams; }
 // The live anchor is moved by the grip gestures. Keep the configured home
 // placement separately so RECENTER can return to it.
 float sDioramaHomeHeight = 0.8f;
@@ -593,8 +597,38 @@ std::atomic<int> sRecenterDiorama{0};
 std::atomic<bool> sAlignMarioDiorama{false};
 uint64_t sRecenterAfterFrame = 0;
 bool sRecenterIsNewLevel = false;
+uint64_t sGalaxyQuestFrameAfterLevelChange = 0;
 bool sHasDioramaPose = false;
 enum RecenterRequest : int { kRecenterManual = 1, kRecenterNewLevel = 2, kRecenterSameLevelWarp = 3 };
+
+void setGalaxyQuestVr(bool enabled) {
+    if (enabled == sGalaxyQuestVr.load()) return;
+    if (enabled) {
+        sSavedDioramaRigParams = sRigParams;
+        sRigParams = vr::RigParams{};
+        sRigParams.anchor = {0.0f, -0.8f, -1.5f};
+        sRigParams.scale = 1.0f / 500.0f;
+        sRigParams.staticWorld = false;
+    } else {
+        sRigParams = sSavedDioramaRigParams;
+    }
+    sRig = {};
+    sHasDioramaPose = false;
+    sRecenterDiorama.store(0);
+    sRecenterAfterFrame = 0;
+    sRecenterIsNewLevel = false;
+    sGalaxyQuestFrameAfterLevelChange = 0;
+    sAlignMarioDiorama.store(false);
+    sTabletopGesture = {};
+    sGestureTurnBy = 0.0f;
+    {
+        std::lock_guard<std::mutex> lock(sGestureRotationLock);
+        sGestureRotation = {0, 0, 0, 1};
+        sGesturePivotValid = false;
+    }
+    sGalaxyQuestVr.store(enabled);
+    port_input_set_camera_inverted(enabled || sInvertCamera);
+}
 
 xm::Quat multiply(xm::Quat a, xm::Quat b) {
     return {a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
@@ -625,8 +659,9 @@ xm::Quat rotationBetween(xm::Vec3 a, xm::Vec3 b) {
 // every swing of the game camera moved most of what the player saw).
 float sScreenDistance = 4.5f;
 std::string sGamePath;  // game_path
-xm::Vec3 screenCenter() { return sGiantScreen ? xm::Vec3{0.0f, 0.0f, -sScreenDistance} : xm::Vec3{0.0f, 0.0f, -2.6f}; }
-float screenWidth() { return sGiantScreen ? 5.33f : 3.2f; }
+bool giantScreenActive() { return !sGalaxyQuestVr.load() && sGiantScreen; }
+xm::Vec3 screenCenter() { return giantScreenActive() ? xm::Vec3{0.0f, 0.0f, -sScreenDistance} : xm::Vec3{0.0f, 0.0f, -2.6f}; }
+float screenWidth() { return giantScreenActive() ? 5.33f : 3.2f; }
 const xm::Vec3 kHudCenter{0.0f, -0.08f, -1.0f};
 const float kHudWidth = 1.45f;
 xm::Vec3 sPauseHudCenter = kHudCenter;
@@ -840,7 +875,7 @@ void drawQuad(GLuint texture, const xm::Mat4& mvp, bool opaque, float alpha) {
 void drawPanel(const gpu::EfbTarget& tex, const xm::Mat4& mvp, bool opaque) { drawQuad(tex.color, mvp, opaque, 1.0f); }
 
 bool handHudBaseAvailable() {
-    if (!sHandHud.load() || !sVrMode || vr::settingsShown() || sPausePoseActive) return false;
+    if (sGalaxyQuestVr.load() || !sHandHud.load() || !sVrMode || vr::settingsShown() || sPausePoseActive) return false;
     if (gpu::renderer().camera().flags & PORT_GX_CAMERA_POINTER_UI) return false;
     return true;
 }
@@ -978,7 +1013,7 @@ void drawLaser(const vr::EyeInfo& eye, const xm::Mat4& viewProj) {
     // own panels have no cursor, so the beam stays for those.  Nor on any
     // screen in 3D, where the cursor lies in the scene's depth and a beam
     // would end on the screen's plane.
-    if ((sGiantScreen || sStereoShown) && !sVrMode && !sAimOnPanel && !vr::setupActive()) return;
+    if ((giantScreenActive() || sStereoShown) && !sVrMode && !sAimOnPanel && !vr::setupActive()) return;
     xm::Vec3 p0 = sAimOrigin, p1 = sAimOrigin + sAimDir * sAimLength;
     xm::Vec3 toEye = xm::normalize(eye.position - (p0 + p1) * 0.5f);
     xm::Vec3 across = xm::normalize(xm::cross(sAimDir, toEye));
@@ -1149,7 +1184,13 @@ void publishCullView(const vr::FrameInfo& frame, const gpu::CameraInfo& cam) {
     float audio[12] = {right.x, right.y, right.z, -xm::dot(right, p), up.x, up.y, up.z, -xm::dot(up, p),
                        back.x,  back.y,  back.z,  -xm::dot(back, p)};
     memcpy(sAudioListenerMtx, audio, sizeof(audio));
-    if (sRigParams.staticWorld) {
+    if (sGalaxyQuestVr.load()) {
+        // GalaxyQuest 0.1.12 uses the recentered play space, independent of
+        // head turns, for the stick's directions in the moving VR scene.
+        sMoveRight = vr::stageDirToWorld(sRig, {1, 0, 0});
+        sMoveUp = vr::stageDirToWorld(sRig, {0, 1, 0});
+        sMoveForward = vr::stageDirToWorld(sRig, {0, 0, -1});
+    } else if (sRigParams.staticWorld) {
         // These are the actual screen axes in game world space. Galaxy's own
         // movement code projects them onto Mario's curved ground and handles
         // the underside. Projecting them here as well (Test 8) lost the screen
@@ -1213,7 +1254,7 @@ extern "C" void port_vr_wipe(int kind, float closed, unsigned int rgb) {
 }
 
 extern "C" int port_vr_diorama(void) { return sDioramaShown.load(); }
-extern "C" int port_vr_immersive_cutscenes(void) { return sImmersiveCutscenes.load() ? 1 : 0; }
+extern "C" int port_vr_immersive_cutscenes(void) { return (sGalaxyQuestVr.load() || sImmersiveCutscenes.load()) ? 1 : 0; }
 
 extern "C" float port_vr_particle_emission_scale(void) {
     if (!sDioramaShown.load()) return 1.0f;
@@ -1331,7 +1372,7 @@ extern "C" int port_vr_audio_listener(float* viewMtx, float* minVolume) {
 // the original sky behind the diorama, while this one leaves the real room
 // visible and only borrows the current world's palette.
 extern "C" int port_vr_passthrough_tint(float* rgb, float* strength) {
-    if (!sPassthroughTint.load() || !sDioramaShown.load()) return 0;
+    if (sGalaxyQuestVr.load() || !sPassthroughTint.load() || !sDioramaShown.load()) return 0;
     rgb[0] = sPassthroughTintR.load();
     rgb[1] = sPassthroughTintG.load();
     rgb[2] = sPassthroughTintB.load();
@@ -1407,24 +1448,27 @@ namespace {
 #define FLAG(v) [] { return v ? 1.0f : 0.0f; }, [](float x) { v = x != 0.0f; }
 #define NUMBER(v) [] { return v; }, [](float x) { v = x; }
 vr::Setting sSettings[] = {
-    {"diorama_scale", 0.05f, 20.0f, 0.0f, [] { return sRigParams.scale * 500.0f; }, [](float x) { sRigParams.scale = x / 500.0f; }},
+    {"galaxyquest_vr", 0.0f, 1.0f, 0.0f, [] { return sGalaxyQuestVr.load() ? 1.0f : 0.0f; },
+     [](float x) { setGalaxyQuestVr(x != 0.0f); }},
+    {"diorama_scale", 0.05f, 20.0f, 0.0f, [] { return dioramaSettingsRig().scale * 500.0f; },
+     [](float x) { dioramaSettingsRig().scale = x / 500.0f; }},
     {"diorama_height", -3.0f, 3.0f, 0.0f, [] { return sDioramaHomeHeight; },
      [](float x) {
          sDioramaHomeHeight = x;
-         sRigParams.anchor.y = -x;
+         dioramaSettingsRig().anchor.y = -x;
      }},
     {"diorama_distance", 0.2f, 20.0f, 0.0f, [] { return sDioramaHomeDistance; },
      [](float x) {
          sDioramaHomeDistance = x;
-         sRigParams.anchor.z = -x;
+         dioramaSettingsRig().anchor.z = -x;
      }},
     {"keep_diorama_view", 0.0f, 1.0f, 0.0f, FLAG(sKeepDioramaViewOnNewLevel)},
-    {"follow_smoothing", 0.0f, 10.0f, 0.0f, NUMBER(sRigParams.posHalfLife)},
-    {"turn_smoothing", 0.0f, 10.0f, 0.0f, NUMBER(sRigParams.rotHalfLife)},
+    {"follow_smoothing", 0.0f, 10.0f, 0.0f, NUMBER(dioramaSettingsRig().posHalfLife)},
+    {"turn_smoothing", 0.0f, 10.0f, 0.0f, NUMBER(dioramaSettingsRig().rotHalfLife)},
     {"vignette", 0.0f, 1.0f, 0.0f, NUMBER(sVignetteStrength)},
     {"cutaway", 0.0f, 1.0f, 0.0f, FLAG(sCutawayOn)},
-    {"turn_with_camera", 0.0f, 1.0f, 0.0f, FLAG(sRigParams.turnWithCamera)},
-    {"static_diorama", 0.0f, 1.0f, 0.0f, FLAG(sRigParams.staticWorld)},
+    {"turn_with_camera", 0.0f, 1.0f, 0.0f, FLAG(dioramaSettingsRig().turnWithCamera)},
+    {"static_diorama", 0.0f, 1.0f, 0.0f, FLAG(dioramaSettingsRig().staticWorld)},
     {"diorama_tilt", -45.0f, 90.0f, 0.0f, NUMBER(sDioramaTilt)},
     {"skip_hold", 0.0f, 10.0f, 0.0f, [] { return sSkipHold; },
      [](float x) {
@@ -1436,7 +1480,7 @@ vr::Setting sSettings[] = {
     {"invert_camera", 0.0f, 1.0f, 0.0f, [] { return sInvertCamera ? 1.0f : 0.0f; },
      [](float x) {
          sInvertCamera = x != 0.0f;
-         port_input_set_camera_inverted(sInvertCamera);
+         port_input_set_camera_inverted(vr::invertCamera());
      }},
     {"left_handed_motion", 0.0f, 1.0f, 0.0f, FLAG(sLeftHandedMotion)},
     {"spin_shake_strength", 0.2f, 1.6f, 0.0f, NUMBER(sSpinShakeStrength)},
@@ -1571,21 +1615,21 @@ int refreshRates(float* rates, int max) {
     for (int i = 0; i < n; i++) rates[i] = sRefreshRates[i];
     return n;
 }
-bool invertCamera() { return sInvertCamera; }
-bool leftHandedMotion() { return sLeftHandedMotion; }
+bool invertCamera() { return sGalaxyQuestVr.load() || sInvertCamera; }
+bool leftHandedMotion() { return !sGalaxyQuestVr.load() && sLeftHandedMotion; }
 void recenterDiorama() {
     port_log("tabletop: RECENTER requested");
     sRecenterDiorama.store(kRecenterManual);
 }
 void alignMarioDiorama() { sAlignMarioDiorama.store(true); }
 float spinShakeSpeed() { return 2.5f * sSpinShakeStrength; }
-float viewTilt() { return sGiantScreen ? sScreenTilt : sDioramaTilt; }
-bool passthroughWanted() { return sPassthrough; }
+float viewTilt() { return sGalaxyQuestVr.load() ? 0.0f : (sGiantScreen ? sScreenTilt : sDioramaTilt); }
+bool passthroughWanted() { return !sGalaxyQuestVr.load() && sPassthrough; }
 float passthroughShown() { return sPassAmount; }
 bool passthroughAvailable() { return sPassAvailable; }
 void setPassthroughAvailable(bool available) { sPassAvailable = available; }
-bool tabletopActive() { return sVrMode && sPassthrough && sPassAvailable; }
-bool passthroughOffDioramaGripActive() { return sVrMode && !sPassthrough; }
+bool tabletopActive() { return sVrMode && passthroughWanted() && sPassAvailable; }
+bool passthroughOffDioramaGripActive() { return sVrMode && !sGalaxyQuestVr.load() && !sPassthrough; }
 void setHandPose(int hand, bool valid, xm::Vec3 position, xm::Quat orientation, float grip) {
     if (hand < 0 || hand >= 2) return;
     std::lock_guard<std::mutex> lock(sHandPoseLock);
@@ -1770,11 +1814,12 @@ float viewMargin() { return sShownVrMode ? sViewMargin : 0.0f; }
 bool superResolution() { return sSuperRes; }
 bool snapTurn(int dir) {
     if (!sVrMode || !sRig.valid || sRigParams.turnWithCamera || dir == 0) return false;
-    sRig.pendingTurn += (dir > 0 ? 1.0f : -1.0f) * sSnapTurnAngle * 0.017453293f;
+    const float angle = sGalaxyQuestVr.load() ? 45.0f : sSnapTurnAngle;
+    sRig.pendingTurn += (dir > 0 ? 1.0f : -1.0f) * angle * 0.017453293f;
     port_log("vr: snap turn %s", dir > 0 ? "right" : "left");
     return true;
 }
-bool smoothTurning() { return sSmoothTurn && sVrMode && sRig.valid && !sRigParams.turnWithCamera; }
+bool smoothTurning() { return !sGalaxyQuestVr.load() && sSmoothTurn && sVrMode && sRig.valid && !sRigParams.turnWithCamera; }
 bool smoothTurnOn() { return sSmoothTurn; }
 float smoothTurnSpeed() { return sSmoothTurnSpeed * 0.017453293f; }
 void setSmoothTurn(float push) { sSmoothTurnPush.store(push > 1.0f ? 1.0f : push < -1.0f ? -1.0f : push); }
@@ -2273,7 +2318,7 @@ void init() {
     ensureTarget(sFlat, 2048, 1152);
     initTimers();
     takeDefaults();
-    port_input_set_camera_inverted(sInvertCamera);
+    port_input_set_camera_inverted(invertCamera());
     settingsInit(sSettingsPath.c_str());
 }
 
@@ -2305,7 +2350,14 @@ void beginFrame(const FrameInfo& frame) {
             sHandHudNarrativeHold = 0.0f;
         }
     }
+    const bool galaxyQuestVr = sGalaxyQuestVr.load();
     int recenterRequest = sRecenterDiorama.exchange(0);
+    if (galaxyQuestVr) {
+        if (recenterRequest == kRecenterNewLevel) {
+            sGalaxyQuestFrameAfterLevelChange = sLastFrame + 1;
+        }
+        recenterRequest = 0;
+    }
     if (recenterRequest == kRecenterNewLevel || recenterRequest == kRecenterSameLevelWarp) {
         // GameScene::start can run while the renderer still presents the
         // previous level. Wait for the next scene's recorded frame before
@@ -2318,7 +2370,7 @@ void beginFrame(const FrameInfo& frame) {
     }
     bool recenterNow = sRecenterAfterFrame && sLastFrame >= sRecenterAfterFrame;
     sUploadNs = port_host_time_ns() - frameStartNs;
-    bool wantVr = r.hasFrame() && r.camera().valid && (r.camera().flags & PORT_GX_CAMERA_DIORAMA) && !sGiantScreen;
+    bool wantVr = r.hasFrame() && r.camera().valid && (r.camera().flags & PORT_GX_CAMERA_DIORAMA) && (galaxyQuestVr || !sGiantScreen);
     // Presentation changes happen at the darkest point of a fade.
     if (wantVr != sShownVrMode && !sFadingOut && sFade <= 0.0f) {
         sFadingOut = true;
@@ -2352,8 +2404,8 @@ void beginFrame(const FrameInfo& frame) {
     // The main switch controls the room around the diorama. A separate
     // screen-only exception can reveal it around virtual-screen scenes even
     // with that switch off; this does not change immersive diorama scenes.
-    bool screenRoom = sPassthroughScreen && !sVrMode;
-    float room = (sPassthrough || screenRoom) && sPassAvailable ? 1.0f : 0.0f;
+    const bool screenRoom = sPassthroughScreen && (!sVrMode || (galaxyQuestVr && pauseMenuOpen));
+    float room = (passthroughWanted() || screenRoom) && sPassAvailable ? 1.0f : 0.0f;
     sPassAmount = room > sPassAmount ? fminf(room, sPassAmount + dt / 0.3f) : fmaxf(room, sPassAmount - dt / 0.3f);
     if (sVrMode) {
         xm::Quat handRotation{0, 0, 0, 1};
@@ -2371,6 +2423,14 @@ void beginFrame(const FrameInfo& frame) {
         bool alignMario = sRigParams.staticWorld && alignMarioRequested;
         const gpu::CameraInfo& camera = r.camera();
         bool hasMario = (camera.flags & PORT_GX_CAMERA_PLAYER) != 0;
+        const uint32_t nonGameplay = PORT_GX_CAMERA_SCRIPTED | PORT_GX_CAMERA_POINTER_UI | PORT_GX_CAMERA_TEXT_UI;
+        if (galaxyQuestVr && sGalaxyQuestFrameAfterLevelChange && sLastFrame >= sGalaxyQuestFrameAfterLevelChange &&
+            hasMario && (camera.flags & PORT_GX_CAMERA_CENTRE_PLAYER) && !(camera.flags & nonGameplay) && !pauseMenuOpen) {
+            // The original returned from the virtual screen with a fresh rig
+            // facing the gameplay camera. Do the same after an immersive intro.
+            sRig = {};
+            sGalaxyQuestFrameAfterLevelChange = 0;
+        }
         bool applyRecenter = recenterNow && hasMario;
         bool keepLevelView = applyRecenter && sRecenterIsNewLevel && sKeepDioramaViewOnNewLevel && sHasDioramaPose;
         gpu::CameraInfo recenterCamera;
@@ -2641,7 +2701,7 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
         ev.eyePos[1] = viewFromEye.at(1, 3);
         ev.eyePos[2] = viewFromEye.at(2, 3);
         ev.depthSnapshot = sMotionOn ? &sSnap[eye] : nullptr;
-        bool tintSky = ev.tabletop && sPassthroughSky.load() && sSky[eye].color;
+        bool tintSky = ev.tabletop && !sGalaxyQuestVr.load() && sPassthroughSky.load() && sSky[eye].color;
         bool sampleTint = eye == 0 && ev.tabletop && sPassthroughTint.load() && sSkyTint.color &&
                           (!sPassthroughTintSampleFrame || sLastFrame >= sPassthroughTintSampleFrame + 30);
         if (sampleTint) {

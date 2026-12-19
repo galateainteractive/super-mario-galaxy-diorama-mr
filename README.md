@@ -59,6 +59,11 @@ game in VR through OpenXR.
   Diorama off makes the world follow Mario and rotate with his changing
   gravity, as in the upstream GalaxyQuest diorama. *Keep view on new level*
   can preserve a player's chosen position, scale and angle across transitions.
+- **GalaxyQuest VR mode.** Open the pause menu, go to **Diorama**, and turn
+  on **GalaxyQuest VR** for the original moving VR framing and scene-relative
+  stick directions, with the HUD on the front panel. Launch Star flights, pipes,
+  doors and supported real-time cutscenes stay in VR. **Room around screens**
+  and **Stereoscopic 3D** control the presentation of menus and virtual screens.
 - **Headset-relative movement and spatial audio.** Movement remains intuitive
   around every side of a planet, while Mario and world sounds are positioned
   relative to the listener and retain a quiet minimum volume at long range.
@@ -168,8 +173,8 @@ story and saves all come from the game's own code and your own game files.
 - A **computer** with about 16 GB free (10 GB if your disc is already
   extracted). The installer runs on **Windows**; macOS and Linux users can
   follow the [manual installation steps](#installing-manually) below.
-- The [**Windows installer**](https://github.com/galateainteractive/super-mario-galaxy-diorama-mr/releases/download/v0.1.50/Super-Mario-Galaxy-Diorama-MR-Installer-windows-x86_64.exe)
-  from the [Diorama MR v0.1.50 release](https://github.com/galateainteractive/super-mario-galaxy-diorama-mr/releases/tag/v0.1.50).
+- The [**Windows installer**](https://github.com/galateainteractive/super-mario-galaxy-diorama-mr/releases/latest/download/Super-Mario-Galaxy-Diorama-MR-Installer-windows-x86_64.exe)
+  from the [latest Diorama MR release](https://github.com/galateainteractive/super-mario-galaxy-diorama-mr/releases/latest).
   It includes the APK, converter, Python, DolphinTool and adb, so no separate
   downloads or terminal commands are needed.
 
@@ -182,7 +187,7 @@ story and saves all come from the game's own code and your own game files.
    [step 1 below](#1-turn-on-developer-mode-on-the-headset) or
    [Meta's setup guide](https://developers.meta.com/horizon/documentation/android-apps/enable-developer-mode).
 2. Download and open
-   [`Super-Mario-Galaxy-Diorama-MR-Installer-windows-x86_64.exe`](https://github.com/galateainteractive/super-mario-galaxy-diorama-mr/releases/download/v0.1.50/Super-Mario-Galaxy-Diorama-MR-Installer-windows-x86_64.exe).
+   [`Super-Mario-Galaxy-Diorama-MR-Installer-windows-x86_64.exe`](https://github.com/galateainteractive/super-mario-galaxy-diorama-mr/releases/latest/download/Super-Mario-Galaxy-Diorama-MR-Installer-windows-x86_64.exe).
 3. Click **Choose disc** and select your own Super Mario Galaxy ISO, RVZ or
    WBFS image. If you have already extracted the disc, select **Use extracted
    folder** and choose that folder or its `DATA` folder.
@@ -210,11 +215,11 @@ original steps below. You need three free programs on your computer:
 - [Dolphin](https://dolphin-emu.org/), which extracts the disc.
 
 You also need the two downloads of the
-[Diorama MR v0.1.50 release](https://github.com/galateainteractive/super-mario-galaxy-diorama-mr/releases/tag/v0.1.50):
+[latest Diorama MR release](https://github.com/galateainteractive/super-mario-galaxy-diorama-mr/releases/latest):
 
-- [`Super-Mario-Galaxy-Diorama-MR.apk`](https://github.com/galateainteractive/super-mario-galaxy-diorama-mr/releases/download/v0.1.50/Super-Mario-Galaxy-Diorama-MR.apk),
+- [`Super-Mario-Galaxy-Diorama-MR.apk`](https://github.com/galateainteractive/super-mario-galaxy-diorama-mr/releases/latest/download/Super-Mario-Galaxy-Diorama-MR.apk),
   the app;
-- [`Super-Mario-Galaxy-Diorama-MR-converter.zip`](https://github.com/galateainteractive/super-mario-galaxy-diorama-mr/releases/download/v0.1.50/Super-Mario-Galaxy-Diorama-MR-converter.zip),
+- [`Super-Mario-Galaxy-Diorama-MR-converter.zip`](https://github.com/galateainteractive/super-mario-galaxy-diorama-mr/releases/latest/download/Super-Mario-Galaxy-Diorama-MR-converter.zip),
   the Python scripts (`.py` files) that convert your game files and copy
   them to the headset.
 

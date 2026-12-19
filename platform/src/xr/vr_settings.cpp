@@ -246,6 +246,7 @@ const Item kScreenItems[] = {
     {"stereo_resolution", "3D resolution", "Size of each eye's picture", kStepper, 0.5f, 1.0f, 0.05f, "%.2f", stereoOn},
 };
 const Item kDioramaItems[] = {
+    {"galaxyquest_vr", "GalaxyQuest VR", "Original VR settings, on-screen HUD, immersive cutscenes", kSwitch},
     {"diorama_distance", "Diorama distance", nullptr, kSlider, 0.6f, 10.0f, 0.2f, "%.1f m", nullptr, hintDiorama},
     {"diorama_height", "Height", "Mario below your eyes", kStepper, 0.0f, 1.6f, 0.05f, "%.2f m"},
     {"diorama_tilt", "View tilt", nullptr, kStepper, -20.0f, 90.0f, 5.0f, nullptr, nullptr, hintDioramaTilt, nullptr, tiltText},
@@ -310,7 +311,7 @@ struct Tab {
     const Item* items;
     int count;
 };
-const int kMaxItems = 10;  // on a tab
+const int kMaxItems = 11;  // on a tab
 #define TAB(name, items) {name, items, (int)(sizeof(items) / sizeof(items[0]))}
 #define FITS(items) static_assert(sizeof(items) / sizeof(items[0]) <= kMaxItems, "too many settings on a tab")
 const Tab kTabs[] = {TAB("Screen", kScreenItems), TAB("Diorama", kDioramaItems), TAB("Motion", kMotionItems), TAB("Picture", kPictureItems),
@@ -432,14 +433,14 @@ float rowTop(int index) {
     // The Diorama page has one extra quality choice.  Compact only this page
     // enough to keep all controls visible; the slider still occupies two
     // rows and the other tabs retain their established spacing.
-    float rowH = sTab == 1 ? 112.0f : kRowH;
+    float rowH = sTab == 1 ? 103.0f : kRowH;
     for (int i = 0; i < index; i++) {
         y += kTabs[sTab].items[i].kind == kSlider ? 2.0f * rowH : rowH;
     }
     return y;
 }
 
-float currentRowH() { return sTab == 1 ? 112.0f : kRowH; }
+float currentRowH() { return sTab == 1 ? 103.0f : kRowH; }
 float currentControlY() { return sTab == 1 ? 38.0f : kControlY; }
 float currentHintY() { return sTab == 1 ? 86.0f : 96.0f; }
 float currentSliderY() { return sTab == 1 ? 150.0f : kSliderY; }
