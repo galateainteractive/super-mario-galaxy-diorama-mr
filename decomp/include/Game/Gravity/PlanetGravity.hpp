@@ -50,4 +50,7 @@ public:
     /* 0x22 */ bool mValidFollower;
     /* 0x23 */ bool mIsRegistered;  // is registered by PlanetGravityManager?
     /* 0x24 */ bool mAppeared;      // corresponding GlobalGravityObj has appeared?
+#ifdef TARGET_PC
+    bool mIsVrArrowField = false;  // VR framing hint, independent of the gravity calculation
+#endif
 };

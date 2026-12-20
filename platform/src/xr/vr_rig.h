@@ -25,6 +25,8 @@ struct RigParams {
     float snapDistance = 3000.0f;            // game units: jump instead of glide
     float followDeadZone = 100.0f;           // game units Mario moves along the ground before the world follows
     float gravitySnapAngle = 0.785f;         // radians (45 deg): gravity jumping this far at once snaps behind a blink
+    bool holdViewOnGravityChange = false;
+    bool holdGatewayShots = false;
     float minEyeElevation = 0.17f;           // radians (10 deg): the eye above Mario's horizon; below, the up catches up
     float maxUpLag = 1.75f;                  // radians (100 deg): the up trailing further snaps behind a blink
     float maxCatchUpRate = 2.0f;             // radians per second the up turns at most while catching up
@@ -56,6 +58,9 @@ struct RigState {
     // changed suddenly (a switch, a room's wall), not by Mario running round
     // a small planet (that it keeps up with).
     xm::Vec3 recentUp{0, 1, 0};
+    uint32_t gravityViewHold = 0;  // camera flag for the event holding the view
+    uint32_t gatewayShot = 0;
+    float gatewayRecovery = 0.0f;
 };
 
 // Advances the rig towards the camera's framing by dt seconds and returns

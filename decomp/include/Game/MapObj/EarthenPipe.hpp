@@ -69,6 +69,9 @@ public:
     bool _19E;
     bool _19F;
     ActorCameraInfo* mCameraInfo;  // 0x1A0
+#ifdef TARGET_PC
+    bool mVrRabbitPipe = false;
+#endif
 };
 
 class EarthenPipeMediator : public NameObj {

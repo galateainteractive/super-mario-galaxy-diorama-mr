@@ -228,6 +228,10 @@ has no effect as things are (the 3D depth while the 3D is off) is dimmed.
 
 **Motion**
 
+- **Fixed view on gravity change** (on by default) keeps the viewing angle
+  stable in GalaxyQuest VR while Bee Mario climbs a honeycomb wall or while
+  Mario crosses abrupt gravity changes in the marked rooms in Good Egg,
+  Battlerock and Dreadnought. The camera continues to follow Mario's position.
 - **Spatial game audio** (on by default) uses the headset as the listener, so
   Mario, enemies and world sounds come from their displayed positions. A quiet
   volume floor keeps distant Mario and gameplay sounds audible.
@@ -347,10 +351,10 @@ has no effect as things are (the 3D depth while the 3D is off) is dimmed.
 
 **Level**
 
-- **Galaxy** and **Mission** choose any available destination and scenario.
-- **Load selected level** closes the menu and enters that mission directly.
-  This is intended for testing and exploration; it does not mark the mission
-  complete or otherwise rewrite save progress.
+- Choose a region, then a galaxy and mission. Select **GO** to close the
+  menu and enter the mission directly.
+- Use direct entry for testing or exploration. Story prerequisites still
+  apply when selecting missions on the game's own galaxy map.
 
 The paused scene behind the menu changes as you change a setting, so you
 can judge it before you carry on. When the menu closes, the settings you

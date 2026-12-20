@@ -64,6 +64,9 @@ game in VR through OpenXR.
   stick directions, with the HUD on the front panel. Launch Star flights, pipes,
   doors and supported real-time cutscenes stay in VR. **Room around screens**
   and **Stereoscopic 3D** control the presentation of menus and virtual screens.
+  **Fixed view on gravity change** holds the viewing angle on honeycomb walls
+  and in designated gravity rooms while the camera follows Mario. In Gateway
+  Galaxy, the rabbit's pipe and Rosalina's reveal use stable framing.
 - **Headset-relative movement and spatial audio.** Movement remains intuitive
   around every side of a planet, while Mario and world sounds are positioned
   relative to the listener and retain a quiet minimum volume at long range.
@@ -85,8 +88,10 @@ game in VR through OpenXR.
   default. The optional *Sky background* instead restores a soft version of
   the game's rendered sky behind the miniature. Either treatment can be
   disabled separately.
-- **Direct galaxy and mission selection** is available from the in-headset
-  settings for testing and exploration without changing save progress.
+- **Direct galaxy and mission selection.** The in-headset **Level** tab groups
+  destinations by Observatory dome and special area. Pick a region, a galaxy
+  and a mission, then select **GO**. A direct jump enters the selected mission
+  without completing the story prerequisites for unlocking it on the map.
 - **Quest-aware presentation and performance.** Dynamic resolution rises when
   GPU time permits, and adaptive effect quality gently reduces newly emitted
   3D smoke, trails, sparks and explosions only after sustained GPU pressure.

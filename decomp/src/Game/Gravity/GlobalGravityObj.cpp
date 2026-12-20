@@ -8,6 +8,15 @@ GlobalGravityObj::GlobalGravityObj(const char* pName) : LiveActor(pName) {
 void GlobalGravityObj::init(const JMapInfoIter& rIter) {
     MR::initDefaultPos(this, rIter);
     mGravityCreator->createFromJMap(rIter);
+#ifdef TARGET_PC
+    const char* zone = MR::getZoneNameFromZoneId(MR::getPlacedZoneId(rIter));
+    // Only the authored gravity rooms with directional arrows. Other
+    // planets and craters also use abrupt gravity changes.
+    if (zone && (MR::isEqualString(zone, "ReverseGravityTowerZone") || MR::isEqualString(zone, "UfoGravityTurnOverZone") ||
+                 MR::isEqualString(zone, "CanonTurnOverZone"))) {
+        mGravityCreator->getGravity()->mIsVrArrowField = true;
+    }
+#endif
 
     MR::useStageSwitchReadA(this, rIter);
     MR::useStageSwitchReadB(this, rIter);

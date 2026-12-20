@@ -184,21 +184,10 @@ void marginText(float value, char* out, size_t size) {
     }
 }
 
-int sLevelStage = 1;  // Good Egg is the useful first tabletop test.
+int sLevelRegion = -1;
+int sLevelStage = -1;
 int sLevelScenario = 1;
 
-float levelStageGet() { return (float)sLevelStage; }
-void levelStageSet(float value) {
-    int count = port_stage_count();
-    sLevelStage = (int)lroundf(value);
-    if (sLevelStage < 0) sLevelStage = 0;
-    if (sLevelStage >= count) sLevelStage = count - 1;
-    int scenarios = port_stage_scenario_count(sLevelStage);
-    if (sLevelScenario > scenarios) sLevelScenario = scenarios;
-}
-void levelStageText(float value, char* out, size_t size) {
-    snprintf(out, size, "%s", port_stage_label((int)lroundf(value)));
-}
 float levelScenarioGet() { return (float)sLevelScenario; }
 void levelScenarioSet(float value) {
     int scenario = (int)lroundf(value);
@@ -261,6 +250,7 @@ const Item kDioramaItems[] = {
      recenterText, recenterGet, recenterSet},
 };
 const Item kMotionItems[] = {
+    {"keep_gravity_heading", "Fixed view on gravity change", "GalaxyQuest VR: gravity arrows and Bee Mario", kSwitch},
     {"spatial_audio", "Spatial game audio", "Mario and world sounds follow the headset", kSwitch},
     {"left_handed_motion", "Left-handed controls", "Left trigger shoots; X confirms menus", kSwitch},
     {"follow_smoothing", "Follow smoothing", "How gently the world follows Mario", kStepper, 0.0f, 0.5f, 0.02f, "%.2f s"},
@@ -298,11 +288,9 @@ const Item kGameItems[] = {
     {"hand_hud", "Hand HUD", "Small counters above your hands", kSwitch},
 };
 const Item kLevelItems[] = {
-    {"level_stage", "Galaxy", "Choose a destination", kStepper, 0.0f, 44.0f, 1.0f, nullptr, nullptr, nullptr, nullptr, levelStageText,
-     levelStageGet, levelStageSet},
-    {"level_scenario", "Mission", "Each star is a different scenario", kStepper, 1.0f, 7.0f, 1.0f, nullptr, nullptr, nullptr, nullptr,
+    {"level_scenario", "Mission", nullptr, kStepper, 1.0f, 1.0f, 1.0f, nullptr, nullptr, nullptr, nullptr,
      levelScenarioText, levelScenarioGet, levelScenarioSet},
-    {"level_load", "Load selected level", "GO closes the menu and enters it", kAction, 0, 0, 0, nullptr, nullptr, nullptr, nullptr,
+    {"level_load", nullptr, nullptr, kAction, 0, 0, 0, nullptr, nullptr, nullptr, nullptr,
      levelLoadText, levelLoadGet, levelLoadSet},
 };
 
@@ -315,7 +303,7 @@ const int kMaxItems = 11;  // on a tab
 #define TAB(name, items) {name, items, (int)(sizeof(items) / sizeof(items[0]))}
 #define FITS(items) static_assert(sizeof(items) / sizeof(items[0]) <= kMaxItems, "too many settings on a tab")
 const Tab kTabs[] = {TAB("Screen", kScreenItems), TAB("Diorama", kDioramaItems), TAB("Motion", kMotionItems), TAB("Picture", kPictureItems),
-                     TAB("Game", kGameItems), TAB("Level", kLevelItems)};
+                     TAB("Game", kGameItems), {"Level", nullptr, 0}};
 FITS(kScreenItems);
 FITS(kDioramaItems);
 FITS(kMotionItems);
@@ -325,6 +313,57 @@ FITS(kLevelItems);
 #undef TAB
 #undef FITS
 const int kTabCount = (int)(sizeof(kTabs) / sizeof(kTabs[0]));
+const int kLevelTab = kTabCount - 1;
+Item sLevelRows[kMaxItems];
+Tab sLevelTab{"Level", sLevelRows, 0};
+constexpr int kLevelVisibleRows = 10;
+
+bool isLevelBrowse(const Item& item) { return strcmp(item.key, "level_browse") == 0; }
+
+void buildLevelRows() {
+    sLevelTab.count = 0;
+    auto addChoice = [](const char* label) {
+        if (sLevelTab.count < kLevelVisibleRows) {
+            sLevelRows[sLevelTab.count++] = {"level_browse", label, nullptr, kAction};
+        }
+    };
+    if (sLevelRegion < 0) {
+        for (int region = 0; region < port_stage_region_count(); ++region) {
+            addChoice(port_stage_region_label(region));
+        }
+    } else if (sLevelStage < 0) {
+        addChoice("Back to regions");
+        for (int entry = 0, stage; (stage = port_stage_region_entry(sLevelRegion, entry)) >= 0; ++entry) {
+            addChoice(port_stage_label(stage));
+        }
+    } else {
+        addChoice("Back to galaxies");
+        Item mission = kLevelItems[0];
+        mission.max = (float)port_stage_scenario_count(sLevelStage);
+        if (mission.max > 1.0f) {
+            sLevelRows[sLevelTab.count++] = mission;
+        }
+        Item load = kLevelItems[1];
+        load.label = port_stage_label(sLevelStage);
+        sLevelRows[sLevelTab.count++] = load;
+    }
+}
+
+void openLevelChoice(int row) {
+    if (sLevelRegion < 0) {
+        sLevelRegion = row;
+    } else if (row == 0) {
+        if (sLevelStage < 0) {
+            sLevelRegion = -1;
+        } else {
+            sLevelStage = -1;
+        }
+    } else {
+        sLevelStage = port_stage_region_entry(sLevelRegion, row - 1);
+        sLevelScenario = 1;
+    }
+    buildLevelRows();
+}
 
 float itemValue(const Item& item) {
     if (item.get) return item.get();
@@ -395,6 +434,7 @@ xm::Vec3 sRight, sUp, sNormal;
 xm::Mat4 sModel;
 
 int sTab = 0;
+const Tab& currentTab() { return sTab == kLevelTab ? sLevelTab : kTabs[sTab]; }
 float sAlpha = 0.0f;
 bool sShown = false;
 int64_t sLastUpdateNs = 0;
@@ -435,7 +475,7 @@ float rowTop(int index) {
     // rows and the other tabs retain their established spacing.
     float rowH = sTab == 1 ? 103.0f : kRowH;
     for (int i = 0; i < index; i++) {
-        y += kTabs[sTab].items[i].kind == kSlider ? 2.0f * rowH : rowH;
+        y += currentTab().items[i].kind == kSlider ? 2.0f * rowH : rowH;
     }
     return y;
 }
@@ -460,7 +500,7 @@ float sliderX(const Item& item, float value) { return kTrackX0 + (kTrackX1 - kTr
 std::string shownState() {
     std::string state;
     char text[96];
-    const Tab& tab = kTabs[sTab];
+    const Tab& tab = currentTab();
     for (int i = 0; i < tab.count; i++) {
         const Item& item = tab.items[i];
         itemText(item, itemValue(item), text, sizeof(text));
@@ -478,12 +518,14 @@ void drawPanel() {
     Canvas& c = sCanvas;
     const Color accent = rgb(86, 160, 255);
     const Color bright = rgb(196, 202, 216), dim = rgb(140, 147, 163), white = rgb(255, 255, 255), line = rgb(58, 63, 78);
-    const Tab& tab = kTabs[sTab];
+    const Tab& tab = currentTab();
     auto fill = [&](const Hit& h) { return sPressed == h ? accent : sHover == h ? rgb(84, 93, 116) : rgb(44, 49, 62); };
 
     // Defaults: the tab's settings back to their defaults.
-    c.roundRect(kDefaultsX0, kDefaultsY0, kDefaultsX1, kDefaultsY1, 23.0f, fill({kDefaults, 0}));
-    c.text((kDefaultsX0 + kDefaultsX1) * 0.5f, 56, kFontSmall, "Defaults", rgb(230, 234, 242), 1);
+    if (sTab != kLevelTab) {
+        c.roundRect(kDefaultsX0, kDefaultsY0, kDefaultsX1, kDefaultsY1, 23.0f, fill({kDefaults, 0}));
+        c.text((kDefaultsX0 + kDefaultsX1) * 0.5f, 56, kFontSmall, "Defaults", rgb(230, 234, 242), 1);
+    }
 
     // Tabs.
     for (int t = 0; t < kTabCount; t++) {
@@ -513,6 +555,12 @@ void drawPanel() {
         bool live = itemEnabled(item);
         if (i > 0) {
             c.roundRect(32, top - 1.0f, kTexW - 32, top + 1.0f, 1.0f, line);
+        }
+        if (isLevelBrowse(item)) {
+            float y = top + currentControlY();
+            c.roundRect(32, y - 31, kTexW - 32, y + 31, 22, fill({kToggle, i}));
+            c.text(56, y + 10, kFontSmall, item.label, white);
+            continue;
         }
         c.text(32, top + currentControlY() + 10.0f, kFontSmall, item.label, live ? bright : dim);
         itemHint(item, text, sizeof(text));
@@ -665,7 +713,14 @@ void save() {
 // Gives item `index` of the current tab the value `value` (within what the
 // panel offers).
 void setItem(int index, float value) {
-    const Item& item = kTabs[sTab].items[index];
+    const Item& item = currentTab().items[index];
+    if (isLevelBrowse(item)) {
+        openLevelChoice(index);
+        sPressed = {};
+        sHover = {};
+        sDirty = true;
+        return;
+    }
     if (item.kind != kSwitch && item.kind != kAction && !item.options) {
         value = fminf(item.max, fmaxf(item.min, roundf(value / item.step) * item.step));
     }
@@ -689,7 +744,7 @@ void setItem(int index, float value) {
 
 // A step down (-1) or up (1): along the item's options, or by its step.
 void stepItem(int index, int dir) {
-    const Item& item = kTabs[sTab].items[index];
+    const Item& item = currentTab().items[index];
     float value = itemValue(item);
     if (!item.options) {
         setItem(index, value + dir * item.step);
@@ -708,7 +763,7 @@ void stepItem(int index, int dir) {
 }
 
 void resetTab() {
-    const Tab& tab = kTabs[sTab];
+    const Tab& tab = currentTab();
     for (int i = 0; i < tab.count; i++) {
         const Item& item = tab.items[i];
         if (item.kind == kAction) {
@@ -722,7 +777,7 @@ void resetTab() {
 }
 
 void describe(const Hit& h, char* out, size_t size) {
-    const Tab& tab = kTabs[sTab];
+    const Tab& tab = currentTab();
     switch (h.part) {
     case kDefaults:
         snprintf(out, size, "Defaults (%s)", tab.name);
@@ -748,11 +803,11 @@ void describe(const Hit& h, char* out, size_t size) {
 
 Hit hitAt(float x, float y) {
     auto near = [](float x, float y, float cx, float cy, float r) { return (x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r; };
-    if (x >= kDefaultsX0 - 8 && x <= kDefaultsX1 + 8 && y >= kDefaultsY0 - 8 && y <= kDefaultsY1 + 8) return {kDefaults, 0};
+    if (sTab != kLevelTab && x >= kDefaultsX0 - 8 && x <= kDefaultsX1 + 8 && y >= kDefaultsY0 - 8 && y <= kDefaultsY1 + 8) return {kDefaults, 0};
     if (y >= kTabsY0 - 6 && y <= kTabsY1 + 6 && x >= kTabsX0 && x < kTabsX0 + kTabW * kTabCount) {
         return {kTabButton, (int)((x - kTabsX0) / kTabW)};
     }
-    const Tab& tab = kTabs[sTab];
+    const Tab& tab = currentTab();
     for (int i = 0; i < tab.count; i++) {
         const Item& item = tab.items[i];
         float top = rowTop(i);
@@ -789,12 +844,14 @@ void logControls() {
     for (int t = 0; t < kTabCount; t++) {
         log("any", kTabs[t].name, kTabsX0 + kTabW * (t + 0.5f), (kTabsY0 + kTabsY1) * 0.5f);
         sTab = t;
-        for (int i = 0; i < kTabs[t].count; i++) {
-            const Item& item = kTabs[t].items[i];
+        const Tab& tab = currentTab();
+        for (int i = 0; i < tab.count; i++) {
+            const Item& item = tab.items[i];
             float top = rowTop(i);
             char what[64];
             if (item.kind == kSwitch || item.kind == kAction) {
-                log(kTabs[t].name, item.key, item.kind == kAction ? 496.0f : (kSwitchX0 + kSwitchX1) * 0.5f, top + kControlY);
+                log(kTabs[t].name, isLevelBrowse(item) ? item.label : item.key,
+                    item.kind == kAction ? 496.0f : (kSwitchX0 + kSwitchX1) * 0.5f, top + kControlY);
                 continue;
             }
             float y = item.kind == kSlider ? top + kSliderY : top + kControlY;
@@ -834,6 +891,7 @@ void settingsInit(const char* iniPath) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     // The panel opens on the tab of the way the game is shown.
     sTab = giantOn() ? 0 : 1;
+    buildLevelRows();
     if (getenv("PETARI_PANELLOG")) {
         logControls();
     }
@@ -902,7 +960,7 @@ float settingsPointer(xm::Vec3 origin, xm::Vec3 dir, bool clickDown) {
         if (over.part == kTabButton) sTab = over.index;
         if (over.part == kDefaults) resetTab();
         if (over.part == kToggle) {
-            const Item& item = kTabs[sTab].items[over.index];
+            const Item& item = currentTab().items[over.index];
             setItem(over.index, item.kind == kAction ? 1.0f : itemValue(item) != 0.0f ? 0.0f : 1.0f);
         }
         if (over.part == kMinus) stepItem(over.index, -1);
@@ -911,7 +969,7 @@ float settingsPointer(xm::Vec3 origin, xm::Vec3 dir, bool clickDown) {
     }
     if (sOwnsClick && clickDown) {
         if (sPressed.part == kTrack && hitT > 0.0f) {
-            const Item& item = kTabs[sTab].items[sPressed.index];
+            const Item& item = currentTab().items[sPressed.index];
             setItem(sPressed.index, item.min + (item.max - item.min) * (px - kTrackX0) / (kTrackX1 - kTrackX0));
         }
         // Held on - or +: repeats after a moment.

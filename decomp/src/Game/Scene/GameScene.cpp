@@ -1,4 +1,5 @@
 #include "Game/Scene/GameScene.hpp"
+#include "port/vr_camera_flags.h"
 #include "Game/Player/MarioAccess.hpp"
 #include "Game/LiveActor/HitSensor.hpp"
 #include "Game/Player/MarioActor.hpp"
@@ -31,6 +32,7 @@
 #include "Game/Camera/CameraDirector.hpp"
 #ifdef TARGET_PC
 #include "port/port.h"
+#include "Game/Gravity/GravityInfo.hpp"
 #include "Game/Camera/CameraHolder.hpp"
 #include "Game/Camera/CameraManEvent.hpp"
 #include "Game/Camera/CameraManGame.hpp"
@@ -725,13 +727,12 @@ void GameScene::draw3D() const {
         // The tabletop fork keeps those in 3D to avoid flashing to a flat
         // screen at every pipe, door or launch; the regular diorama hint stays
         // off so other presentations may still choose the original behaviour.
-        bool transit = false;
         if (MR::isExistMario()) {
             const HitSensor* rush = MR::isPlayerInRush() ? MarioAccess::getPlayerActor()->_924 : nullptr;
             if (rush == nullptr) {
                 port_vr_transit_end(port_vr_transit_host());
-            } else {
-                transit = rush->mHost == port_vr_transit_host();
+            } else if (port_vr_is_rabbit_pipe(rush->mHost)) {
+                flags |= PORT_GX_CAMERA_RABBIT_PIPE;
             }
         }
         // A galaxy's opening shots and Mario's flight into it are camera
@@ -747,6 +748,11 @@ void GameScene::draw3D() const {
             flags |= PORT_GX_CAMERA_SCRIPTED;
         }
         bool keepScriptedCamera = scriptedCamera && port_vr_immersive_cutscenes();
+        // RunawayTico starts this part after the last of the three rabbits.
+        if (keepScriptedCamera && MR::isEqualStageName("HeavensDoorGalaxy") &&
+            MR::isDemoPartActive("\x8d\x82\x98\x4f\x8f\x6f\x8c\xbb[\x83\x66\x83\x82]")) {
+            flags |= PORT_GX_CAMERA_ROSALINA_REVEAL;
+        }
         if (!MR::isStageFileSelect() && !domeSelect && !MR::isFirstPersonCamera() && (!scriptedCamera || keepScriptedCamera)) {
             flags |= PORT_GX_CAMERA_DIORAMA;
         }
@@ -773,6 +779,14 @@ void GameScene::draw3D() const {
             cam[31] = -gravity->y;
             cam[32] = -gravity->z;
             flags |= PORT_GX_CAMERA_PLAYER;
+            const MarioActor* mario = MarioAccess::getPlayerActor();
+            if (mario->mBeeWallWalk != 0) {
+                flags |= PORT_GX_CAMERA_BEE_WALL;
+            }
+            const GravityInfo* gravityInfo = mario->getGravityInfo();
+            if (gravityInfo && gravityInfo->mGravityInstance && gravityInfo->mGravityInstance->mIsVrArrowField) {
+                flags |= PORT_GX_CAMERA_GRAVITY_ARROWS;
+            }
             if (MR::isOnGroundPlayer()) {
                 flags |= PORT_GX_CAMERA_GROUNDED;
             }

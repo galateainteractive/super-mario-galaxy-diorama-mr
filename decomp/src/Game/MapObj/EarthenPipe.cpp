@@ -6,6 +6,9 @@
 #include "Game/LiveActor/PartsModel.hpp"
 #include "Game/Scene/SceneObjHolder.hpp"
 #include "Game/Util.hpp"
+#ifdef TARGET_PC
+#include "port/vr_camera_flags.h"
+#endif
 
 void EarthenPipe_FORCE_MATCH_SDATA2() {
     (void)1.0f;
@@ -254,7 +257,11 @@ void EarthenPipe::exeReady() {
     if (MR::isFirstStep(this)) {
         MR::startBckPlayer("EarthenPipeReady");
 #ifdef TARGET_PC
-        port_vr_transit_begin(this);
+        if (mVrRabbitPipe) {
+            port_vr_rabbit_pipe_begin(this);
+        } else {
+            port_vr_transit_begin(this);
+        }
 #endif
     }
 
@@ -541,6 +548,11 @@ EarthenPipeMediator::EarthenPipeMediator() : NameObj("\x93\x79\x8a\xc7\x92\x87\x
 void EarthenPipeMediator::entry(EarthenPipe* pPipe, const JMapInfoIter& rIter) {
     s32 pipeID = -1;
     MR::getJMapInfoArg3NoInit(rIter, &pipeID);
+#ifdef TARGET_PC
+    // Pair 70 is the rabbit's hiding place. The later metal planet uses
+    // another pair and keeps its normal framing.
+    pPipe->mVrRabbitPipe = pipeID == 70 && MR::isEqualStageName("HeavensDoorGalaxy") && MR::getCurrentScenarioNo() == 1;
+#endif
 
     for (s32 i = 0; i < mNumEntries; i++) {
         EarthenPipeMediator::Entry* entry = &mPipeEntries[i];

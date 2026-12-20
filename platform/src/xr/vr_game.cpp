@@ -17,6 +17,7 @@
 #include "../gx/gl_renderer.h"
 #include "../gx/gpu.h"
 #include "port/port.h"
+#include "port/vr_camera_flags.h"
 #include "vr_renderer.h"
 #include "port/vr_save_window.h"
 #include "vr_rig.h"
@@ -493,6 +494,7 @@ vr::RigState sRig;
 vr::RigParams sRigParams;
 vr::RigParams sSavedDioramaRigParams;
 std::atomic<bool> sGalaxyQuestVr{false};
+bool sGalaxyQuestHoldGravityView = true;
 
 vr::RigParams& dioramaSettingsRig() { return sGalaxyQuestVr.load() ? sSavedDioramaRigParams : sRigParams; }
 // The live anchor is moved by the grip gestures. Keep the configured home
@@ -1276,9 +1278,22 @@ extern "C" void port_vr_diorama_new_level(void) { sRecenterDiorama.store(kRecent
 
 namespace {
 std::atomic<const void*> sTransitHost{nullptr};
+std::atomic<bool> sTransitIsRabbitPipe{false};
 }  // namespace
 
-extern "C" void port_vr_transit_begin(const void* host) { sTransitHost.store(host); }
+extern "C" void port_vr_transit_begin(const void* host) {
+    sTransitIsRabbitPipe.store(false);
+    sTransitHost.store(host);
+}
+
+extern "C" void port_vr_rabbit_pipe_begin(const void* host) {
+    sTransitIsRabbitPipe.store(true);
+    sTransitHost.store(host);
+}
+
+extern "C" int port_vr_is_rabbit_pipe(const void* host) {
+    return host && host == sTransitHost.load() && sTransitIsRabbitPipe.load();
+}
 
 extern "C" void port_vr_transit_end(const void* host) {
     const void* expected = host;
@@ -1324,7 +1339,8 @@ extern "C" int port_vr_cull_view(float* cameraMtx, float* tanHalfX, float* tanHa
 }
 
 extern "C" int port_vr_hand_matrix(int hand, float* mtx, float* grip) {
-    if (hand < 0 || hand >= 2 || !mtx || !grip || !sVrHands.load() || !sDioramaShown.load() || !sRig.valid || sRigParams.scale <= 0.0f) {
+    if (hand < 0 || hand >= 2 || !mtx || !grip || sGalaxyQuestVr.load() || !sVrHands.load() || !sDioramaShown.load() || !sRig.valid ||
+        sRigParams.scale <= 0.0f) {
         return 0;
     }
     HandPose pose;
@@ -1473,6 +1489,7 @@ vr::Setting sSettings[] = {
      }},
     {"keep_diorama_view", 0.0f, 1.0f, 0.0f, FLAG(sKeepDioramaViewOnNewLevel)},
     {"follow_smoothing", 0.0f, 10.0f, 0.0f, NUMBER(dioramaSettingsRig().posHalfLife)},
+    {"keep_gravity_heading", 0.0f, 1.0f, 0.0f, FLAG(sGalaxyQuestHoldGravityView)},
     {"turn_smoothing", 0.0f, 10.0f, 0.0f, NUMBER(dioramaSettingsRig().rotHalfLife)},
     {"vignette", 0.0f, 1.0f, 0.0f, NUMBER(sVignetteStrength)},
     {"cutaway", 0.0f, 1.0f, 0.0f, FLAG(sCutawayOn)},
@@ -1828,7 +1845,7 @@ bool snapTurn(int dir) {
     port_log("vr: snap turn %s", dir > 0 ? "right" : "left");
     return true;
 }
-bool smoothTurning() { return !sGalaxyQuestVr.load() && sSmoothTurn && sVrMode && sRig.valid && !sRigParams.turnWithCamera; }
+bool smoothTurning() { return sSmoothTurn && sVrMode && sRig.valid && !sRigParams.turnWithCamera; }
 bool smoothTurnOn() { return sSmoothTurn; }
 float smoothTurnSpeed() { return sSmoothTurnSpeed * 0.017453293f; }
 void setSmoothTurn(float push) { sSmoothTurnPush.store(push > 1.0f ? 1.0f : push < -1.0f ? -1.0f : push); }
@@ -2540,7 +2557,15 @@ void beginFrame(const FrameInfo& frame) {
         if (smoothTurning()) {
             sRig.turnBy += sSmoothTurnPush.load() * sSmoothTurnSpeed * 0.017453293f * dt;
         }
+        sRigParams.holdViewOnGravityChange = galaxyQuestVr && sGalaxyQuestHoldGravityView;
+        sRigParams.holdGatewayShots = galaxyQuestVr;
+        const uint32_t previousGatewayShot = sRig.gatewayShot;
         sStageFromView = updateRig(sRig, sRigParams, *rigCamera, dt);
+        if (sRig.gatewayShot != previousGatewayShot) {
+            const uint32_t shot = sRig.gatewayShot ? sRig.gatewayShot : previousGatewayShot;
+            port_log("vr: Gateway %s camera %s", shot & PORT_GX_CAMERA_ROSALINA_REVEAL ? "Rosalina" : "rabbit pipe",
+                     sRig.gatewayShot ? "held" : "released");
+        }
         if (sRig.valid) sHasDioramaPose = true;
         if (applyRecenter) {
             xm::Vec3 mario{camera.player[0], camera.player[1], camera.player[2]};

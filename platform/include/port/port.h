@@ -149,6 +149,9 @@ int port_stage_count(void);
 const char* port_stage_name(int index);
 const char* port_stage_label(int index);
 int port_stage_scenario_count(int index);
+int port_stage_region_count(void);
+const char* port_stage_region_label(int region);
+int port_stage_region_entry(int region, int entry);  // global stage index, or -1 at the end of the region
 void port_stage_request(int index, int scenario);
 int port_stage_request_pending(void);
 int port_stage_take_request(int* index, int* scenario);
