@@ -18,6 +18,7 @@
 #include "../gx/gpu.h"
 #include "port/port.h"
 #include "vr_renderer.h"
+#include "port/vr_save_window.h"
 #include "vr_rig.h"
 
 std::atomic<uint64_t> gPresentedFrames{0};
@@ -434,6 +435,7 @@ unsigned int sWipeRgb = 0;
 uint64_t sWipeFrame = 0;  // game frame that drew the wipe
 std::atomic<int> sDioramaShown{0};
 float sWipeDim = 0.0f;  // how far the current eye's wipe has closed (panel, laser)
+std::atomic<bool> sSaveWindowVisible{false};
 
 // The wipe on the frame being shown: it holds while no newer frame arrives
 // (the game draws nothing while it loads behind a closed wipe).
@@ -480,6 +482,10 @@ unsigned sSkipsSeen = 0;
 
 // Brightness of what is drawn over the view (panels, laser).
 float overlayBrightness() { return (1.0f - sFade) * (1.0f - sWipeDim) * (1.0f - sSkipDim); }
+
+// A save window can be open while a story sequence holds its wipe closed.
+// Keep the dialog HUD and its pointer legible during that interval.
+float hudBrightness() { return sSaveWindowVisible.load() ? 1.0f : overlayBrightness(); }
 
 gpu::EfbTarget sEye[2], sSky[2], sSkyTint, sTintProbe, sHud, sFlat;
 bool sVrMode = false;
@@ -846,12 +852,13 @@ xm::Mat4 panelModel(xm::Vec3 center, float width, float aspect, xm::Quat orienta
     return m * s;
 }
 
-void drawQuadUv(GLuint texture, const xm::Mat4& mvp, bool opaque, float alpha, float u0, float v0, float u1, float v1) {
+void drawQuadUv(GLuint texture, const xm::Mat4& mvp, bool opaque, float alpha, float u0, float v0, float u1, float v1,
+                float brightness = overlayBrightness()) {
     glUseProgram(sQuadProgram);
     glUniformMatrix4fv(sQuadMvp, 1, GL_FALSE, mvp.m);
     glUniform4f(sQuadUvRect, u0, v0, u1, v1);
     glUniform1f(sQuadOpaque, opaque ? 1.0f : 0.0f);
-    glUniform1f(sQuadBrightness, overlayBrightness());
+    glUniform1f(sQuadBrightness, brightness);
     glUniform1f(sQuadAlpha, alpha);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, texture);
@@ -868,14 +875,14 @@ void drawQuadUv(GLuint texture, const xm::Mat4& mvp, bool opaque, float alpha, f
     glDisable(GL_BLEND);
 }
 
-void drawQuad(GLuint texture, const xm::Mat4& mvp, bool opaque, float alpha) {
-    drawQuadUv(texture, mvp, opaque, alpha, 0.0f, 0.0f, 1.0f, 1.0f);
+void drawQuad(GLuint texture, const xm::Mat4& mvp, bool opaque, float alpha, float brightness = overlayBrightness()) {
+    drawQuadUv(texture, mvp, opaque, alpha, 0.0f, 0.0f, 1.0f, 1.0f, brightness);
 }
 
 void drawPanel(const gpu::EfbTarget& tex, const xm::Mat4& mvp, bool opaque) { drawQuad(tex.color, mvp, opaque, 1.0f); }
 
 bool handHudBaseAvailable() {
-    if (sGalaxyQuestVr.load() || !sHandHud.load() || !sVrMode || vr::settingsShown() || sPausePoseActive) return false;
+    if (sSaveWindowVisible.load() || sGalaxyQuestVr.load() || !sHandHud.load() || !sVrMode || vr::settingsShown() || sPausePoseActive) return false;
     if (gpu::renderer().camera().flags & PORT_GX_CAMERA_POINTER_UI) return false;
     return true;
 }
@@ -1007,7 +1014,8 @@ void capturePausePose(const vr::FrameInfo& frame) {
 
 // Beam from the right controller to where it points, plus a reticle there.
 void drawLaser(const vr::EyeInfo& eye, const xm::Mat4& viewProj) {
-    if (!sAimValid || overlayBrightness() <= 0.0f) return;
+    const float brightness = sVrMode ? hudBrightness() : overlayBrightness();
+    if (!sAimValid || brightness <= 0.0f) return;
     // On the giant screen the game's own cursor shows where the controller
     // points, as on a TV: no beam from the controller to it.  The VR layer's
     // own panels have no cursor, so the beam stays for those.  Nor on any
@@ -1030,7 +1038,7 @@ void drawLaser(const vr::EyeInfo& eye, const xm::Mat4& viewProj) {
     float beam[12] = {p0.x - side.x, p0.y - side.y, p0.z - side.z, p0.x + side.x, p0.y + side.y, p0.z + side.z,
                       p1.x - side1.x, p1.y - side1.y, p1.z - side1.z, p1.x + side1.x, p1.y + side1.y, p1.z + side1.z};
     glUniform3fv(sLaserCorners, 4, beam);
-    glUniform4f(sLaserColor, 0.75f, 0.9f, 1.0f, 0.8f * overlayBrightness());
+    glUniform4f(sLaserColor, 0.75f, 0.9f, 1.0f, 0.8f * brightness);
     glUniform1i(sLaserShape, 0);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     // Reticle facing the eye, sized to stay readable with distance; it swells
@@ -1046,7 +1054,7 @@ void drawLaser(const vr::EyeInfo& eye, const xm::Mat4& viewProj) {
     float ret[12] = {p1.x - u.x - v.x, p1.y - u.y - v.y, p1.z - u.z - v.z, p1.x + u.x - v.x, p1.y + u.y - v.y, p1.z + u.z - v.z,
                      p1.x - u.x + v.x, p1.y - u.y + v.y, p1.z - u.z + v.z, p1.x + u.x + v.x, p1.y + u.y + v.y, p1.z + u.z + v.z};
     glUniform3fv(sLaserCorners, 4, ret);
-    glUniform4f(sLaserColor, 1.0f, 0.95f + 0.05f * pulse, 0.55f + 0.45f * pulse, 0.95f * overlayBrightness());
+    glUniform4f(sLaserColor, 1.0f, 0.95f + 0.05f * pulse, 0.55f + 0.45f * pulse, 0.95f * brightness);
     glUniform1i(sLaserShape, 1);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     glDisable(GL_BLEND);
@@ -1254,6 +1262,7 @@ extern "C" void port_vr_wipe(int kind, float closed, unsigned int rgb) {
 }
 
 extern "C" int port_vr_diorama(void) { return sDioramaShown.load(); }
+extern "C" void port_vr_save_window(int visible) { sSaveWindowVisible.store(visible != 0); }
 extern "C" int port_vr_immersive_cutscenes(void) { return (sGalaxyQuestVr.load() || sImmersiveCutscenes.load()) ? 1 : 0; }
 
 extern "C" float port_vr_particle_emission_scale(void) {
@@ -2801,8 +2810,10 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
         // but a curved patch of the view.  Fully open, a wipe draws nothing;
         // part closed, the ring's full size reaches the view's farthest
         // corner from its centre.
-        float wipeShader = wipeClosed;
-        if (wipeClosed <= 0.0f) {
+        // Show the world behind the save dialog without changing the game's
+        // wipe state or the timing of the save sequence.
+        float wipeShader = sSaveWindowVisible.load() ? 0.0f : wipeClosed;
+        if (wipeShader <= 0.0f) {
             wipeKind = 0;
         } else if (wipeKind != 0) {
             float aspect = (float)used.width / (float)used.height, reach = 1.6f;
@@ -2818,7 +2829,8 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
         glBindVertexArray(sVao);
         glDrawArrays(GL_TRIANGLES, 0, 3);
         if (!sUiLayers && !handHudOnHands()) {
-            drawPanel(sHud, viewProj * panelModel(hudCenter(), kHudWidth, (float)sHud.width / sHud.height, hudOrientation()), false);
+            drawQuad(sHud.color, viewProj * panelModel(hudCenter(), kHudWidth, (float)sHud.width / sHud.height, hudOrientation()), false, 1.0f,
+                     hudBrightness());
         }
         drawHandHud(frame, viewProj);
     } else {
@@ -3136,7 +3148,7 @@ UiLayer uiLayer(int which) {
     if (which == kHudLayer) {
         // Only while it holds something: a layer costs the compositor its
         // area on every refresh, drawn or not.
-        l.visible = sUiLayers && sVrMode && !handHudOnHands() && sHudDraws > 0 && overlayBrightness() > 0.001f;
+        l.visible = sUiLayers && sVrMode && !handHudOnHands() && sHudDraws > 0 && hudBrightness() > 0.001f;
         l.changed = sHudFresh;
         l.position = hudCenter();
         l.orientation = hudOrientation();
@@ -3180,7 +3192,7 @@ void drawUiLayer(int which, GLuint fbo) {
     UiLayer part = uiLayer(which);
     glViewport(0, 0, part.imageWidth ? part.imageWidth : w, part.imageHeight ? part.imageHeight : h);
     if (which == kHudLayer) {
-        drawQuad(sHud.color, xm::scale(2.0f), false, 1.0f);  // the unit quad over the whole image
+        drawQuad(sHud.color, xm::scale(2.0f), false, 1.0f, hudBrightness());
         sHudFresh = false;
     } else if (which == kScreenLayer) {
         drawQuad(sStereoShown || sScaledShown ? sFlatPair[0].color : sFlat.color, xm::scale(2.0f), true, 1.0f);

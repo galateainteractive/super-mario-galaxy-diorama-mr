@@ -1,4 +1,7 @@
 #include "Game/System/SaveDataHandleSequence.hpp"
+#ifdef TARGET_PC
+#include "port/vr_save_window.h"
+#endif
 #include "Game/LiveActor/Nerve.hpp"
 #include "Game/Screen/SaveIcon.hpp"
 #include "Game/Screen/SysInfoWindow.hpp"
@@ -91,6 +94,11 @@ void SaveDataHandleSequence::update() {
 }
 
 void SaveDataHandleSequence::draw() const {
+#ifdef TARGET_PC
+    const bool confirming = mSysInfoWindowConfirm != nullptr && !MR::isDead(mSysInfoWindowConfirm);
+    const bool saving = mSysInfoWindowSave != nullptr && !MR::isDead(mSysInfoWindowSave);
+    port_vr_save_window(confirming || saving);
+#endif
     if (mSysInfoWindowConfirm != nullptr) {
         mSysInfoWindowConfirm->draw();
     }
