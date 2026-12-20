@@ -38,6 +38,7 @@ DISC_EXTENSIONS = {'.iso', '.rvz', '.wbfs', '.gcz', '.wia', '.ciso'}
 PRODUCT_NAME = 'Super Mario Galaxy Diorama MR'
 INSTALLER_NAME = PRODUCT_NAME + ' Installer'
 APK_NAME = 'Super-Mario-Galaxy-Diorama-MR.apk'
+WORKSPACE_FOLDER = 'Super Mario Galaxy Diorama MR Install'
 THEME = {
     'background': '#080c18',
     'card': '#12192b',
@@ -155,32 +156,65 @@ def extract_disc(image, destination):
 
 
 @contextlib.contextmanager
-def temporary_workspace(source, movies):
+def temporary_workspace(source, movies, working_directory=None):
     """Choose a writable disk with enough space, then clean only our own folder."""
     source = Path(source).resolve()
     required = (16 if movies else 8) * GIB if source.is_file() else (10 if movies else 4) * GIB
-    candidates = (cache_dir(), source.parent, Path(tempfile.gettempdir()))
+    candidates = ((Path(working_directory),) if working_directory else
+                  (cache_dir(), source.parent, Path(tempfile.gettempdir())))
     attempted = set()
+    failures = []
     scratch = None
+    created_parent = None
     for candidate in candidates:
         base = candidate.expanduser().resolve()
-        if base in attempted or (source.is_dir() and (base == source or source in base.parents)):
+        if base in attempted:
             continue
         attempted.add(base)
+        if source.is_dir() and (base == source or source in base.parents):
+            failures.append('%s: inside the extracted game folder' % base)
+            continue
         try:
             base.mkdir(parents=True, exist_ok=True)
-            if shutil.disk_usage(base).free < required:
+            available = shutil.disk_usage(base).free
+            print('Working location: %s | Free: %.1f GB | Required: %.1f GB' %
+                  (base, available / GIB, required / GIB), flush=True)
+            if available < required:
+                failures.append('%s\nFree: %.1f GB | Required: %.1f GB | Missing: %.1f GB' %
+                                (base, available / GIB, required / GIB, (required - available) / GIB))
                 continue
-            scratch = tempfile.TemporaryDirectory(prefix='.smg-diorama-mr-install-', dir=base)
+            workspace_base = base
+            if working_directory:
+                workspace_base = base / WORKSPACE_FOLDER
+                try:
+                    workspace_base.mkdir()
+                    created_parent = workspace_base
+                except FileExistsError:
+                    if not workspace_base.is_dir() or workspace_base.resolve() != workspace_base:
+                        raise InstallError('Choose a location where the installer can create its working folder.')
+            scratch = tempfile.TemporaryDirectory(prefix='.smg-diorama-mr-install-', dir=workspace_base)
             break
         except OSError as error:
             print('Temporary storage unavailable at %s: %s' % (base, error), flush=True)
-    if scratch is None:
-        raise InstallError('The computer needs at least %d GB free for this installation. '
-                           'Free space on the system disk or the disk holding your game and try again.' % (required // GIB))
-    with scratch as folder:
-        print('Temporary working folder: ' + folder, flush=True)
-        yield Path(folder)
+            failures.append('%s: %s' % (base, error))
+    try:
+        if scratch is None:
+            if working_directory:
+                message = 'Cannot use the selected working folder.'
+            else:
+                message = 'No temporary installation location has enough space or is writable.'
+            hint = 'Choose a location with enough free space.'
+            if movies:
+                hint += ' You can also uncheck Include opening and ending movies to reduce the space required.'
+            raise InstallError(message + '\n\n' + '\n\n'.join(failures) + '\n\n' + hint)
+        with scratch as folder:
+            print('Temporary working folder: ' + folder, flush=True)
+            yield Path(folder)
+    finally:
+        if created_parent:
+            # Only remove the named parent if this run created it and it is empty.
+            with contextlib.suppress(OSError):
+                created_parent.rmdir()
 
 
 def run_adb(adb, *args, serial=None):
@@ -260,19 +294,7 @@ def is_known_headset(manufacturer, brand, model):
             or model.upper().startswith('PFDM'))
 
 
-def install_game(game, selected, movies, status, confirm=None):
-    """All heavy work runs off the UI thread; errors stop before copying bad data.
-
-    `confirm(question)` is asked before installing to a device that is not a
-    known headset, and returns whether to go on; without it such a device is
-    refused.
-    """
-    source, is_image = game_copy(game)
-    if is_image:
-        find_dolphin_tool()  # Fail early, before doing any heavy work.
-    adb = find_adb()
-    apk = find_apk()
-    status('Checking headset and storage...', 2)
+def checked_headset(adb, selected, confirm):
     serial = choose_device(list_devices(adb), selected)
     # Prevent accidentally installing to an Android phone listed by adb.
     manufacturer = run_adb(adb, 'shell', 'getprop ro.product.manufacturer', serial=serial)
@@ -287,9 +309,52 @@ def install_game(game, selected, movies, status, confirm=None):
             raise InstallError('The selected device is %s, not a known headset. '
                                'Disconnect other Android devices and select your headset.' % device)
         print('Installing to an unknown device, as confirmed.', flush=True)
+    return serial
+
+
+def update_game(selected, status, confirm=None):
+    """Update the bundled APK using the same package and existing game directory."""
+    adb = find_adb()
+    apk = find_apk()
+    status('Checking existing installation...', 5)
+    serial = checked_headset(adb, selected, confirm)
+    # Android's pm may return a nonzero exit status when a package is absent.
+    installed = run_adb(adb, 'shell', 'pm path ' + push_data.PACKAGE + ' || true', serial=serial)
+    if not any(line.startswith('package:') for line in installed.splitlines()):
+        raise InstallError('Diorama MR is not installed. Choose your disc and use Install first.')
+    # Match the converted game checks in the app's setup screen.
+    command = (
+        'cd ' + push_data.DEST + ' 2>/dev/null && '
+        'test -s sys/fst.bin && test -s sys/ErrorMessageArchive.arc && '
+        'test -s sys/StoryEvent.bcsv && test -s sys/GalaxyID.bcsv && '
+        'test "$(head -c 4 files/ObjectData/Coin.arc 2>/dev/null)" = CRAR && '
+        'for lang in UsEnglish UsFrench UsSpanish EuEnglish EuFrench EuGerman EuSpanish EuItalian JpJapanese KrKorean; do '
+        'if test -s "files/$lang/MessageData/Message.arc"; then echo READY; break; fi; done'
+    )
+    try:
+        data = run_adb(adb, 'shell', command, serial=serial)
+    except InstallError as error:
+        raise InstallError('Could not verify the existing game data. Check that the headset is connected '
+                           'and has a converted game in the installer folder. ' + str(error)) from error
+    if data != 'READY':
+        raise InstallError('Compatible converted game files were not found. Use Install with your disc to repair the game data.')
+    status('Installing the application update...', 50)
+    print(run_adb(adb, 'install', '--no-incremental', '-r', str(apk), serial=serial), flush=True)
+    status('Updated! Your game files, saves and settings are preserved.', 100)
+
+
+def install_game(game, selected, movies, status, confirm=None, working_directory=None):
+    """All heavy work runs off the UI thread; errors stop before copying bad data."""
+    source, is_image = game_copy(game)
+    if is_image:
+        find_dolphin_tool()  # Fail early, before doing any heavy work.
+    adb = find_adb()
+    apk = find_apk()
+    status('Checking headset and storage...', 2)
+    serial = checked_headset(adb, selected, confirm)
     if free_device_bytes(adb, serial) < (7 if movies else 3) * GIB:
         raise InstallError('Free at least %d GB on the headset and try again.' % (7 if movies else 3))
-    with temporary_workspace(source, movies) as scratch:
+    with temporary_workspace(source, movies, working_directory) as scratch:
         cooked = scratch / 'cooked'
         if is_image:
             status('Extracting your disc with Dolphin...', 5)
@@ -309,8 +374,12 @@ def install_game(game, selected, movies, status, confirm=None):
         if free_device_bytes(adb, serial) < size * 2 + apk.stat().st_size + 512 * 1024 ** 2:
             raise InstallError('The headset needs more free storage to copy and unpack this game '
                                '(about %.1f GB). Free space and retry.' % ((size * 2 + 512 * 1024 ** 2) / GIB))
-        if shutil.disk_usage(scratch).free < size + 512 * 1024 ** 2:
-            raise InstallError('The computer needs another %.1f GB to pack the converted game.' % (size / GIB))
+        available = shutil.disk_usage(scratch).free
+        required = size + 512 * 1024 ** 2
+        if available < required:
+            raise InstallError('Not enough space to pack the converted game in:\n%s\n'
+                               'Free: %.1f GB | Required: %.1f GB | Missing: %.1f GB' %
+                               (scratch, available / GIB, required / GIB, (required - available) / GIB))
         status('Installing %s...' % PRODUCT_NAME, 67)
         print(run_adb(adb, 'install', '--no-incremental', '-r', str(apk), serial=serial), flush=True)
 
@@ -355,8 +424,8 @@ class Installer:
         self.busy = False
         self.allow_unknown = allow_unknown
         root.title(INSTALLER_NAME)
-        root.geometry('900x760')
-        root.minsize(820, 700)
+        root.geometry('900x840')
+        root.minsize(820, 780)
         root.configure(background=THEME['background'])
         root.protocol('WM_DELETE_WINDOW', self.close)
 
@@ -422,6 +491,16 @@ class Installer:
         self.movies_check.grid(row=2, column=1, sticky='e', padx=(10, 0), pady=(10, 0))
         ttk.Label(game_card, text='Uses your legally obtained ISO, RVZ, WBFS, NKit ISO, or extracted disc folder.',
                   style='Muted.TLabel').grid(row=3, column=0, columnspan=2, sticky='w', pady=(10, 0))
+        ttk.Label(game_card, text='Temporary installation location (optional)', style='Card.TLabel').grid(
+            row=4, column=0, columnspan=2, sticky='w', pady=(14, 4))
+        self.working_directory = tk.StringVar()
+        self.working_entry = ttk.Entry(game_card, textvariable=self.working_directory)
+        self.working_entry.grid(row=5, column=0, sticky='ew')
+        self.working_button = ttk.Button(game_card, text='CHOOSE LOCATION...', style='Secondary.TButton',
+                                         command=self.pick_workspace)
+        self.working_button.grid(row=5, column=1, padx=(10, 0))
+        ttk.Label(game_card, text='Creates the Super Mario Galaxy Diorama MR Install folder automatically. Leave empty for auto.',
+                  style='Muted.TLabel').grid(row=6, column=0, columnspan=2, sticky='w', pady=(6, 0))
 
         quest_card = ttk.Frame(panel, style='Card.TFrame', padding=16)
         quest_card.grid(row=1, column=0, sticky='ew', pady=(14, 0))
@@ -439,10 +518,17 @@ class Installer:
         ttk.Label(quest_card, text='Connect the Quest and allow USB debugging inside the headset.',
                   style='Muted.TLabel').grid(row=2, column=1, sticky='e', padx=(10, 0), pady=(10, 0))
 
-        self.install_button = ttk.Button(panel, text='INSTALL SUPER MARIO GALAXY DIORAMA MR ON QUEST',
+        actions = ttk.Frame(panel, style='Root.TFrame')
+        actions.grid(row=2, column=0, sticky='ew', pady=(14, 0))
+        actions.columnconfigure(0, weight=1)
+        actions.columnconfigure(1, weight=1)
+        self.install_button = ttk.Button(actions, text='INSTALL GAME',
                                          style='Primary.TButton', command=self.start)
-        self.install_button.grid(row=2, column=0, sticky='ew', pady=(14, 0))
-        self.status = tk.StringVar(value='Ready. Your game will be converted and copied to the headset.')
+        self.install_button.grid(row=0, column=0, sticky='ew', padx=(0, 6))
+        self.update_button = ttk.Button(actions, text='UPDATE EXISTING INSTALLATION',
+                                        style='Secondary.TButton', command=lambda: self.start(update=True))
+        self.update_button.grid(row=0, column=1, sticky='ew', padx=(6, 0))
+        self.status = tk.StringVar(value='Install with your game copy, or update an existing installation without choosing a disc.')
         ttk.Label(panel, textvariable=self.status, style='Footer.TLabel', wraplength=840).grid(
             row=3, column=0, sticky='w', pady=(10, 0))
         self.bar = ttk.Progressbar(panel, maximum=100, style='Galatea.Horizontal.TProgressbar')
@@ -489,10 +575,17 @@ class Installer:
         if path:
             self.folder.set(path)
 
+    def pick_workspace(self):
+        path = self.filedialog.askdirectory(title='Choose a drive or parent folder for ' + WORKSPACE_FOLDER,
+                                            mustexist=True)
+        if path:
+            self.working_directory.set(path)
+
     def controls(self, enabled):
         state = 'normal' if enabled else 'disabled'
         for widget in (self.folder_entry, self.browse, self.movies_check, self.refresh_button,
-                       self.folder_button, self.install_button):
+                       self.folder_button, self.working_entry, self.working_button,
+                       self.install_button, self.update_button):
             widget.configure(state=state)
         self.devices.configure(state='readonly' if enabled else 'disabled')
 
@@ -507,11 +600,11 @@ class Installer:
                 self.events.put(('detect-error', str(error)))
         threading.Thread(target=detect, daemon=True).start()
 
-    def start(self):
-        if not self.folder.get().strip():
+    def start(self, update=False):
+        if not update and not self.folder.get().strip():
             self.messagebox.showinfo('Choose your game', 'Click Browse and select your game copy.')
             return
-        args = (self.folder.get(), self.device.get(), self.movies.get())
+        args = (self.folder.get(), self.device.get(), self.movies.get(), update, self.working_directory.get().strip())
         self.busy = True
         self.controls(False)
         self.bar.configure(mode='determinate', value=0)
@@ -520,7 +613,7 @@ class Installer:
         self.log.configure(state='disabled')
         threading.Thread(target=self.worker, args=args, daemon=True).start()
 
-    def worker(self, folder, selected, movies):
+    def worker(self, folder, selected, movies, update=False, working_directory=None):
         log_path = None
         try:
             # Logs survive cleanup and can be attached to bug reports.
@@ -530,12 +623,15 @@ class Installer:
             log_path = logs / ('install-%s.log' % stamp)
             with log_path.open('w', encoding='utf-8', buffering=1) as stream:
                 with contextlib.redirect_stdout(stream), contextlib.redirect_stderr(stream):
-                    print('%s\nPython: %s\nGame: %s\nMovies: %s' %
-                          (INSTALLER_NAME, sys.version, folder, movies), flush=True)
+                    print('%s\nPython: %s\nGame: %s\nMovies: %s\nWorking directory: %s' %
+                          (INSTALLER_NAME, sys.version, folder, movies, working_directory or 'Automatic'), flush=True)
                     try:
-                        install_game(folder, selected, movies,
-                                     lambda text, percent: self.events.put(('progress', text, percent)),
-                                     confirm=self.confirm)
+                        status = lambda text, percent: self.events.put(('progress', text, percent))
+                        if update:
+                            update_game(selected, status, confirm=self.confirm)
+                        else:
+                            install_game(folder, selected, movies, status, confirm=self.confirm,
+                                         working_directory=working_directory)
                     except BaseException:
                         traceback.print_exc()
                         raise
@@ -581,7 +677,7 @@ class Installer:
                         self.device.set(ready[0] if len(ready) == 1 else '')
                     try:
                         choose_device(event[1], self.device.get())
-                        self.status.set('Headset connected. Choose your game copy and click Install.')
+                        self.status.set('Headset connected. Choose Install Game or Update Existing Installation.')
                     except InstallError as error:
                         self.status.set(str(error))
                     if not self.busy:
@@ -605,7 +701,7 @@ class Installer:
                     self.log.see('end')
                     self.log.configure(state='disabled')
                     if kind == 'error':
-                        self.status.set('Installation stopped. Fix the issue below and click Install to retry.')
+                        self.status.set('Installation stopped. Fix the issue below and retry.')
                         self.messagebox.showerror('Installation stopped', event[1] + '\n\nLog: ' + log_path)
                     else:
                         self.messagebox.showinfo(PRODUCT_NAME + ' installed',

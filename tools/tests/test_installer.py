@@ -75,6 +75,41 @@ class InstallerTests(unittest.TestCase):
     def test_success_installs_then_copies_and_preserves_source(self):
         self.exercise_install(fail=False)
 
+    def test_update_reuses_existing_game_without_conversion_or_copy(self):
+        for installed, data in ((True, 'READY'), (False, 'READY'), (True, '')):
+            with self.subTest(installed=installed, data=data):
+                progress = []
+                commands = []
+
+                def command(adb, *args, serial):
+                    self.assertEqual(serial, 'quest')
+                    commands.append(args)
+                    if args[0] == 'shell':
+                        if args[1].startswith('pm path '):
+                            return 'package:/data/app/base.apk' if installed else ''
+                        self.assertIn(push_data.DEST, args[1])
+                        self.assertIn('CRAR', args[1])
+                        return data
+                    self.assertEqual(args[:3], ('install', '--no-incremental', '-r'))
+                    return 'Success'
+
+                with mock.patch.object(install, 'find_adb', return_value='adb'), \
+                        mock.patch.object(install, 'find_apk', return_value=Path('release.apk')), \
+                        mock.patch.object(install, 'checked_headset', return_value='quest'), \
+                        mock.patch.object(install, 'run_adb', side_effect=command), \
+                        mock.patch.object(install.cook, 'convert') as convert, \
+                        mock.patch.object(push_data, 'copy_data') as copy:
+                    if installed and data == 'READY':
+                        install.update_game('quest', lambda *event: progress.append(event))
+                        self.assertEqual(progress[-1][1], 100)
+                        self.assertEqual(commands[-1], ('install', '--no-incremental', '-r', 'release.apk'))
+                    else:
+                        with self.assertRaises(install.InstallError):
+                            install.update_game('quest', lambda *event: progress.append(event))
+                        self.assertFalse(any(args[0] == 'install' for args in commands))
+                    convert.assert_not_called()
+                    copy.assert_not_called()
+
     def test_automatic_workspace_skips_disc_and_cleans_up(self):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp).resolve() / 'disc'
@@ -103,6 +138,36 @@ class InstallerTests(unittest.TestCase):
                     self.assertEqual(workspace.parent, source.parent)
                 self.assertFalse(workspace.exists())
             self.assertEqual(source.read_bytes(), b'image')
+
+    def test_selected_workspace_is_used_and_cleaned(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            source = root / 'disc.rvz'
+            source.write_bytes(b'disc')
+            chosen = root / 'other drive'
+            with mock.patch.object(install, 'cache_dir', return_value=root / 'cache'), \
+                    mock.patch.object(install.shutil, 'disk_usage', return_value=mock.Mock(free=100 * install.GIB)):
+                with install.temporary_workspace(source, True, chosen) as workspace:
+                    self.assertEqual(workspace.parent, chosen / install.WORKSPACE_FOLDER)
+                    (workspace / 'temporary').write_text('test')
+                self.assertTrue(chosen.exists())
+                self.assertFalse(workspace.exists())
+                self.assertFalse((chosen / install.WORKSPACE_FOLDER).exists())
+                self.assertFalse((root / 'cache').exists())
+                existing = chosen / install.WORKSPACE_FOLDER
+                existing.mkdir()
+                sentinel = existing / 'keep.txt'
+                sentinel.write_text('keep')
+                with install.temporary_workspace(source, True, chosen) as workspace:
+                    self.assertEqual(workspace.parent, existing)
+                self.assertEqual(sentinel.read_text(), 'keep')
+            with mock.patch.object(install.shutil, 'disk_usage', return_value=mock.Mock(free=10 * install.GIB)):
+                with self.assertRaisesRegex(install.InstallError, 'selected working folder') as error:
+                    with install.temporary_workspace(source, True, chosen):
+                        self.fail('Must not fall back to another disk when explicitly selected')
+                self.assertIn(str(chosen), str(error.exception))
+                self.assertIn('Free: 10.0 GB | Required: 16.0 GB | Missing: 6.0 GB', str(error.exception))
+            self.assertEqual(source.read_bytes(), b'disc')
 
     def test_disc_image_suffixes_and_missing_input(self):
         with tempfile.TemporaryDirectory() as tmp:

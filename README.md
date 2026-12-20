@@ -199,13 +199,20 @@ story and saves all come from the game's own code and your own game files.
 4. Select your headset if several devices are connected, then click
    **Install**. The installer extracts the disc, converts the game files,
    installs the app and copies the files to the headset. Movies are included
-   by default, and temporary files are cleaned up automatically.
+   by default, and temporary files are cleaned up automatically. You can
+   select **Temporary installation location** to use a different drive. The
+   installer automatically creates a working folder in that location.
 5. When installation finishes, put on the headset and open
    **Library > Unknown Sources > Super Mario Galaxy Diorama MR**.
 
 Allow half an hour, most of it waiting for files to copy. For more details,
 logs and installer build instructions, see
 [docs/DESKTOP_INSTALLER.md](docs/DESKTOP_INSTALLER.md).
+
+To update an existing installation, connect the headset and click
+**Update Existing Installation** in the latest Windows installer. It checks
+the existing game files and replaces only the APK, keeping saves and settings.
+You can leave the disc selection empty.
 
 ## Installing manually
 

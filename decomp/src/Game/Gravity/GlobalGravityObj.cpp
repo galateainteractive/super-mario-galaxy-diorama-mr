@@ -9,12 +9,18 @@ void GlobalGravityObj::init(const JMapInfoIter& rIter) {
     MR::initDefaultPos(this, rIter);
     mGravityCreator->createFromJMap(rIter);
 #ifdef TARGET_PC
-    const char* zone = MR::getZoneNameFromZoneId(MR::getPlacedZoneId(rIter));
-    // Only the authored gravity rooms with directional arrows. Other
-    // planets and craters also use abrupt gravity changes.
-    if (zone && (MR::isEqualString(zone, "ReverseGravityTowerZone") || MR::isEqualString(zone, "UfoGravityTurnOverZone") ||
-                 MR::isEqualString(zone, "CanonTurnOverZone"))) {
-        mGravityCreator->getGravity()->mIsVrArrowField = true;
+    // The file-select and other non-gameplay scenes can also initialize
+    // gravity objects. Only consult galaxy scenario data in the three maps
+    // that contain the marked gravity rooms.
+    if (MR::isEqualStageName("EggStarGalaxy") || MR::isEqualStageName("BattleShipGalaxy") || MR::isEqualStageName("CannonFleetGalaxy")) {
+        const s32 zoneId = MR::getCurrentPlacementZoneId();
+        if (zoneId >= 0 && zoneId < MR::getZoneNum()) {
+            const char* zone = MR::getZoneNameFromZoneId(zoneId);
+            if (zone && (MR::isEqualString(zone, "ReverseGravityTowerZone") || MR::isEqualString(zone, "UfoGravityTurnOverZone") ||
+                         MR::isEqualString(zone, "CanonTurnOverZone"))) {
+                mGravityCreator->getGravity()->mIsVrArrowField = true;
+            }
+        }
     }
 #endif
 

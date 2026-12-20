@@ -26,18 +26,29 @@ For macOS, Linux, or installation without the installer, use the
 
 Movies are included by default. Leave about 16 GB free on the computer for a
 disc image (10 GB for an already extracted folder) and 7 GB on the headset.
-The installer creates and removes its working folder automatically. It first
+The installer creates and removes its working folder automatically. To use a
+different drive, select **Temporary installation location** before installing.
+Choose a drive or parent directory and the installer creates a
+`Super Mario Galaxy Diorama MR Install` folder for extraction, conversion and
+temporary packaging files.
+When left empty, the installer first
 tries the Super Mario Galaxy Diorama MR cache, then the disk holding the game, then system
 temporary storage, choosing a writable location with enough free space.
-There is no working-folder question. Temporary extracted and converted files
+Temporary extracted and converted files
 are removed when installation ends; your original copy is left intact.
 Each run saves a log
 under the computer's Super Mario Galaxy Diorama MR cache folder, with its path shown in the
 window. If installation stops, fix the reported issue and click Install again.
 
 If several devices are connected, select the headset in the list. An Android
-phone is rejected before conversion. Updates use `install -r` and preserve
-existing app data; the installer does not uninstall the app.
+phone is rejected before conversion.
+
+To update an existing installation, download the current installer, connect
+the headset and click **Update Existing Installation**. No disc selection is
+needed. The installer checks the existing package and converted game files,
+then installs only the bundled APK with `install -r`, preserving game files,
+saves and settings. If the converted files are missing or the check fails,
+use **Install Game** with your disc.
 
 Windows uses an `.exe`, macOS a zipped `.app` (separate Intel and Apple Silicon
 downloads), and Linux a `.tar.gz` containing an executable. Extract archives
