@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include <atomic>
+#include <array>
 #include <mutex>
 #include <string>
 
@@ -21,6 +22,7 @@
 #include "vr_renderer.h"
 #include "port/vr_save_window.h"
 #include "vr_rig.h"
+#include "vr_vacuum_mesh.h"
 
 std::atomic<uint64_t> gPresentedFrames{0};
 
@@ -426,6 +428,31 @@ GLint sMotionQuadTex, sMotionQuadMvp, sMotionQuadAlphaMin, sMotionQuadMatrix, sM
 // Pointer ray from the last input update (stage space).
 std::atomic<int> sPointerInWorld{0};
 bool sAimValid = false;
+xm::Vec3 sAimUp{0, 1, 0};
+bool sStarBitVacuum = false;
+bool sVacuumGrip = false, sVacuumHeld = false, sVacuumHipValid = false;
+int64_t sLastAimAt = 0;
+xm::Vec3 sVacuumHip{}, sVacuumFacing{0, 0, -1};
+std::atomic<int> sVacuumCollectionMode{0};
+std::atomic<float> sVacuumModelRadius{0.0f};
+float sVacuumSpin = 0.0f, sVacuumGlow = 0.0f;
+constexpr int kVacuumDisplayCapacity = PORT_VR_VACUUM_CAPACITY;
+std::mutex sVacuumBitsLock;
+struct VacuumStoredBit {
+    std::array<unsigned char, 3> color{};
+    unsigned serial = 0;
+
+    uint32_t rgb() const { return (uint32_t(color[0]) << 16) | (uint32_t(color[1]) << 8) | color[2]; }
+};
+std::array<VacuumStoredBit, kVacuumDisplayCapacity> sVacuumBits{};
+unsigned sVacuumBitSerial = 0;
+int sVacuumBitCount = 0;
+struct VacuumChamberBit {
+    VacuumStoredBit stored;
+    xm::Vec3 position{}, velocity{};
+};
+std::array<VacuumChamberBit, kVacuumDisplayCapacity> sVacuumFrameBits{};
+int sVacuumFrameBitCount = 0;
 bool sAimOnPanel = false;  // the ray is on one of the VR layer's own panels (settings, setup)
 xm::Vec3 sAimOrigin{0, 0, 0}, sAimDir{0, 0, -1};
 // Screen wipe reported by the game (see port_vr_wipe).
@@ -605,9 +632,10 @@ std::atomic<int> sRecenterDiorama{0};
 std::atomic<bool> sAlignMarioDiorama{false};
 uint64_t sRecenterAfterFrame = 0;
 bool sRecenterIsNewLevel = false;
+bool sRecenterKeepZoom = false;
 uint64_t sGalaxyQuestFrameAfterLevelChange = 0;
 bool sHasDioramaPose = false;
-enum RecenterRequest : int { kRecenterManual = 1, kRecenterNewLevel = 2, kRecenterSameLevelWarp = 3 };
+enum RecenterRequest : int { kRecenterManual = 1, kRecenterNewLevel = 2, kRecenterSameLevelWarp = 3, kRecenterKeepZoom = 4 };
 
 void setGalaxyQuestVr(bool enabled) {
     if (enabled == sGalaxyQuestVr.load()) return;
@@ -625,6 +653,7 @@ void setGalaxyQuestVr(bool enabled) {
     sRecenterDiorama.store(0);
     sRecenterAfterFrame = 0;
     sRecenterIsNewLevel = false;
+    sRecenterKeepZoom = false;
     sGalaxyQuestFrameAfterLevelChange = 0;
     sAlignMarioDiorama.store(false);
     sTabletopGesture = {};
@@ -1014,17 +1043,332 @@ void capturePausePose(const vr::FrameInfo& frame) {
              forward.x, forward.y, forward.z, sPauseHudCenter.x, sPauseHudCenter.y, sPauseHudCenter.z);
 }
 
-// Beam from the right controller to where it points, plus a reticle there.
-void drawLaser(const vr::EyeInfo& eye, const xm::Mat4& viewProj) {
+// The model's intake is 140.7 mm forward of its grip.
+constexpr float kVacuumScale = 0.94f;
+constexpr float kVacuumMouth = 0.1407f * kVacuumScale;
+constexpr float kVacuumChamberRadius = 0.035f;
+constexpr float kVacuumBitRadius = 0.0115f;
+const xm::Vec3 kVacuumChamberOffset{0, 0.129f, -0.032f};
+
+void updateVacuumChamber(float dt, const vr::FrameInfo& frame) {
+    std::array<VacuumStoredBit, kVacuumDisplayCapacity> collected;
+    {
+        std::lock_guard<std::mutex> lock(sVacuumBitsLock);
+        collected = sVacuumBits;
+        sVacuumFrameBitCount = sVacuumBitCount;
+    }
+    if (dt <= 0.0f) return;
+    const bool held = sVacuumHeld && sAimValid && xm::length(xm::cross(sAimDir, sAimUp)) > 0.01f;
+    const xm::Vec3 forward = held ? sAimDir : xm::Vec3{0, -1, 0};
+    const xm::Vec3 right = xm::normalize(xm::cross(forward, held ? sAimUp : sVacuumFacing));
+    const xm::Vec3 up = xm::cross(right, forward);
+    const xm::Vec3 center = held ? sAimOrigin + (up * (kVacuumChamberOffset.y - 0.073f) -
+                                               forward * kVacuumChamberOffset.z) * kVacuumScale : sVacuumHip;
+    static xm::Vec3 lastCenter{}, lastVelocity{}, lastForward{}, lastUp{};
+    static bool tracked = false;
+    static float tapCooldown = 0.0f, tapMotionTime = 0.0f;
+    tapCooldown = fmaxf(0.0f, tapCooldown - dt);
+    tapMotionTime = held ? fmaxf(0.0f, tapMotionTime - dt) : 0.0f;
+    float impact = 0.0f;
+    xm::Vec3 acceleration{0, -9.8f, 0};
+    if (held && tracked && dt < 0.05f) {
+        const xm::Vec3 velocity = (center - lastCenter) * (1.0f / dt);
+        if (xm::length(velocity) > 0.09f ||
+            fmaxf(xm::length(forward - lastForward), xm::length(up - lastUp)) > 0.45f * dt) {
+            tapMotionTime = 0.12f;  // the bits may strike just after the hand stops
+        }
+        xm::Vec3 handAcceleration = (velocity - lastVelocity) * (1.0f / dt);
+        float magnitude = xm::length(handAcceleration);
+        if (magnitude > 22.0f) handAcceleration = handAcceleration * (22.0f / magnitude);
+        acceleration = acceleration - handAcceleration;
+        lastVelocity = velocity;
+    } else {
+        lastVelocity = {};
+    }
+    tracked = held;
+    lastCenter = center;
+    lastForward = forward;
+    lastUp = up;
+    const xm::Vec3 gravity{xm::dot(acceleration, right), xm::dot(acceleration, up), -xm::dot(acceleration, forward)};
+    const float step = fminf(dt, 0.02f) * 0.5f;
+    for (int i = 0; i < sVacuumFrameBitCount; ++i) {
+        auto& bit = sVacuumFrameBits[i];
+        if (bit.stored.serial != collected[i].serial) {
+            bit = {collected[i], {0.004f * (i % 5 - 2), 0.012f, -0.020f}, {0, 0.10f, 0.24f}};
+        }
+    }
+    const float wallRadius = kVacuumChamberRadius - kVacuumBitRadius;
+    const float spacing = 1.95f * kVacuumBitRadius;
+    for (int iteration = 0; iteration < 2; ++iteration) {
+        for (int i = 0; i < sVacuumFrameBitCount; ++i) {
+            auto& bit = sVacuumFrameBits[i];
+            bit.velocity = (bit.velocity + gravity * step) * 0.96f;
+            bit.position = bit.position + bit.velocity * step;
+            for (int j = 0; j < i; ++j) {
+                auto& other = sVacuumFrameBits[j];
+                const xm::Vec3 delta = bit.position - other.position;
+                const float distance = xm::length(delta);
+                if (distance >= spacing || distance < 0.00001f) continue;
+                const xm::Vec3 n = delta * (1.0f / distance);
+                const xm::Vec3 separation = n * ((spacing - distance) * 0.5f);
+                bit.position = bit.position + separation;
+                other.position = other.position - separation;
+                const float approach = xm::dot(bit.velocity - other.velocity, n);
+                if (approach < 0.0f) {
+                    impact = fmaxf(impact, -approach * 0.68f);
+                    bit.velocity = bit.velocity - n * (0.6f * approach);
+                    other.velocity = other.velocity + n * (0.6f * approach);
+                }
+            }
+        }
+        for (int i = 0; i < sVacuumFrameBitCount; ++i) {
+            auto& bit = sVacuumFrameBits[i];
+            const float distance = xm::length(bit.position);
+            if (distance <= wallRadius) continue;
+            const xm::Vec3 normal = bit.position * (1.0f / distance);
+            bit.position = normal * wallRadius;
+            const float outward = fmaxf(0.0f, xm::dot(bit.velocity, normal));
+            impact = fmaxf(impact, outward);
+            bit.velocity = (bit.velocity - normal * (1.25f * outward)) * 0.86f;
+        }
+    }
+    if (tapMotionTime > 0.0f && tapCooldown == 0.0f && impact > 0.026f) {
+        const xm::Vec3 head = (frame.eyes[0].position + frame.eyes[1].position) * 0.5f;
+        const xm::Vec3 headRight = xm::rotate(frame.eyes[0].orientation, {1, 0, 0});
+        const float pan = fmaxf(-1.0f, fminf(1.0f, xm::dot(center - head, headRight) / 0.45f));
+        const float strength = fminf(1.0f, 0.28f + (impact - 0.026f) * 1.7f);
+        port_audio_vacuum_tap(strength, pan);
+        tapCooldown = 0.060f;
+    }
+}
+
+GLuint uploadVacuumGlass(GLsizei& count) {
+    std::vector<vacuum_mesh::Vertex> vertices;
+    constexpr int rings = 8, sides = 16;
+    auto sphere = [](int ring, int side) {
+        const float a = ring * 3.14159265f / rings, b = side * 6.2831853f / sides;
+        return xm::Vec3{sinf(a) * cosf(b), cosf(a), sinf(a) * sinf(b)};
+    };
+    for (int r = 0; r < rings; ++r) {
+        for (int s = 0; s < sides; ++s) {
+            xm::Vec3 a = sphere(r, s), b = sphere(r + 1, s);
+            xm::Vec3 c = sphere(r, s + 1), d = sphere(r + 1, s + 1);
+            for (xm::Vec3 p : {a, c, b, b, c, d}) {
+                vertices.push_back({{(int16_t)lroundf(p.x * 10000), (int16_t)lroundf(p.y * 10000), (int16_t)lroundf(p.z * 10000)},
+                                    {255, 255, 255, 255}});
+            }
+        }
+    }
+    GLuint vao, buffer;
+    glGenVertexArrays(1, &vao);
+    glBindVertexArray(vao);
+    glGenBuffers(1, &buffer);
+    glBindBuffer(GL_ARRAY_BUFFER, buffer);
+    glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(vertices[0]), vertices.data(), GL_STATIC_DRAW);
+    glVertexAttribPointer(0, 3, GL_SHORT, GL_FALSE, sizeof(vacuum_mesh::Vertex), nullptr);
+    glVertexAttribPointer(1, 3, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(vacuum_mesh::Vertex),
+                          reinterpret_cast<void*>(offsetof(vacuum_mesh::Vertex, color)));
+    glEnableVertexAttribArray(0);
+    glEnableVertexAttribArray(1);
+    count = (GLsizei)vertices.size();
+    return vao;
+}
+
+bool drawStarBitVacuum(const vr::EyeInfo& eye, GLuint fbo, const vr::Extent& viewport, xm::Vec3 origin, xm::Vec3 forward, xm::Vec3 up) {
+    const xm::Mat4 viewProj = eye.proj * eye.view;
+    const int width = eye.width, height = eye.height;
+    static GLuint program = 0, vao = 0, depth = 0, glassVao = 0;
+    static GLsizei glassVertices = 0;
+    static GLint mvp = -1, modelMatrix = -1, tint = -1, eyePosition = -1, reflection = -1;
+    static int depthWidth = 0, depthHeight = 0;
+    if (!program) {
+        program = link(R"(#version 320 es
+layout(location=0) in vec3 aPosition;
+layout(location=1) in vec3 aColor;
+uniform mat4 uMvp;
+uniform mat4 uModel;
+out vec3 vColor;
+out vec3 vStagePosition;
+out vec3 vGlassNormal;
+void main() {
+    vec3 vPosition = aPosition * 0.0001;
+    gl_Position = uMvp * vec4(vPosition, 1.0);
+    vStagePosition = (uModel * vec4(vPosition, 1.0)).xyz;
+    vGlassNormal = mat3(uModel) * vPosition;
+    vColor = aColor;
+})", R"(#version 320 es
+precision highp float;
+in vec3 vColor;
+in vec3 vStagePosition;
+in vec3 vGlassNormal;
+uniform vec4 uTint;
+uniform vec3 uEyePosition;
+uniform float uReflection;
+out vec4 color;
+
+void main() {
+    vec3 base = vColor * uTint.rgb;
+    vec3 view = normalize(uEyePosition - vStagePosition);
+    // A broad overhead highlight and a cooler reflection from the side.
+    vec3 overhead = vec3(-0.36, 0.87, 0.34);
+    vec3 side = vec3(0.89, 0.39, -0.23);
+    if (uTint.a < 1.0) {
+        vec3 normal = normalize(vGlassNormal);
+        float rim = 1.0 - clamp(dot(normal, view), 0.0, 1.0);
+        vec3 reflected = reflect(-view, normal);
+        float glint = smoothstep(0.81, 0.98, dot(reflected, overhead));
+        float sheen = (0.22 * rim * rim + 0.12 * glint * rim) * uReflection;
+        float alpha = uTint.a * mix(0.20, 1.0, rim * rim);
+        color = vec4(base * alpha + vec3(0.70, 0.83, 0.97) * sheen, alpha + (1.0 - alpha) * sheen);
+    } else {
+        vec3 gradient = cross(dFdx(vStagePosition), dFdy(vStagePosition));
+        vec3 normal = gradient * inversesqrt(max(dot(gradient, gradient), 1e-24));
+        if (dot(normal, view) < 0.0) normal = -normal;
+        vec3 reflected = reflect(-view, normal);
+        float warm = smoothstep(0.72, 0.99, dot(reflected, overhead));
+        float cool = smoothstep(0.78, 1.0, dot(reflected, side));
+        vec3 shine = warm * vec3(0.42, 0.35, 0.23) + cool * vec3(0.13, 0.19, 0.27);
+        color = vec4(base + (1.0 - clamp(base, 0.0, 1.0)) * shine * uReflection, 1.0);
+    }
+}
+)");
+        mvp = glGetUniformLocation(program, "uMvp");
+        modelMatrix = glGetUniformLocation(program, "uModel");
+        tint = glGetUniformLocation(program, "uTint");
+        eyePosition = glGetUniformLocation(program, "uEyePosition");
+        reflection = glGetUniformLocation(program, "uReflection");
+        glGenVertexArrays(1, &vao);
+        glBindVertexArray(vao);
+        GLuint vertexBuffer, indexBuffer;
+        glGenBuffers(1, &vertexBuffer);
+        glGenBuffers(1, &indexBuffer);
+        glBindBuffer(GL_ARRAY_BUFFER, vertexBuffer);
+        glBufferData(GL_ARRAY_BUFFER, sizeof(vacuum_mesh::kVertices), vacuum_mesh::kVertices, GL_STATIC_DRAW);
+        glVertexAttribPointer(0, 3, GL_SHORT, GL_FALSE, sizeof(vacuum_mesh::Vertex), nullptr);
+        glVertexAttribPointer(1, 3, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(vacuum_mesh::Vertex),
+                              reinterpret_cast<void*>(offsetof(vacuum_mesh::Vertex, color)));
+        glEnableVertexAttribArray(0);
+        glEnableVertexAttribArray(1);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indexBuffer);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(vacuum_mesh::kIndices), vacuum_mesh::kIndices, GL_STATIC_DRAW);
+        glGenRenderbuffers(1, &depth);
+        glassVao = uploadVacuumGlass(glassVertices);
+    }
+    // The eye composite normally has only a color attachment. Reuse one
+    // depth buffer for the collector's self-occlusion in both eyes.
+    if (width != depthWidth || height != depthHeight) {
+        glBindRenderbuffer(GL_RENDERBUFFER, depth);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, width, height);
+        depthWidth = width;
+        depthHeight = height;
+    }
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, 0);
+        return false;
+    }
+    glEnable(GL_DEPTH_TEST);
+    glDepthMask(GL_TRUE);
+    glDepthFunc(GL_LESS);
+    glClearDepthf(1.0f);
+    glClear(GL_DEPTH_BUFFER_BIT);
+    glDisable(GL_BLEND);
+    glUseProgram(program);
+    glUniform3f(eyePosition, eye.position.x, eye.position.y, eye.position.z);
+    glBindVertexArray(vao);
+    xm::Vec3 right = xm::normalize(xm::cross(forward, up));
+    up = xm::cross(right, forward);
+    xm::Mat4 pose = xm::Mat4::identity();
+    xm::Vec3 axes[] = {right * kVacuumScale, up * kVacuumScale, forward * -kVacuumScale, origin};
+    for (int i = 0; i < 4; ++i) {
+        pose.at(0, i) = axes[i].x;
+        pose.at(1, i) = axes[i].y;
+        pose.at(2, i) = axes[i].z;
+    }
+    auto drawPart = [&](vacuum_mesh::Part part, const xm::Mat4& model, float light, float reflectivity) {
+        xm::Mat4 transform = viewProj * model;
+        glUniformMatrix4fv(mvp, 1, GL_FALSE, transform.m);
+        glUniformMatrix4fv(modelMatrix, 1, GL_FALSE, model.m);
+        glUniform4f(tint, light, light, light, 1.0f);
+        glUniform1f(reflection, reflectivity);
+        glDrawElements(GL_TRIANGLES, part.count, GL_UNSIGNED_SHORT,
+                       reinterpret_cast<void*>(part.first * sizeof(uint16_t)));
+    };
+    const float brightness = hudBrightness();
+    drawPart(vacuum_mesh::kBody, pose, brightness, brightness);
+    xm::Mat4 fanPose = pose * xm::poseMatrix({0, 0, sinf(sVacuumSpin * 0.5f), cosf(sVacuumSpin * 0.5f)}, {0, 0.073f, -0.0737f});
+    drawPart(vacuum_mesh::kFan, fanPose, brightness, 0.65f * brightness);
+    drawPart(vacuum_mesh::kRing, pose, brightness * (0.16f + 1.1f * sVacuumGlow), 0.0f);
+    xm::Mat4 chamber = pose * xm::translation(kVacuumChamberOffset);
+    const float modelRadius = sVacuumModelRadius.load();
+    if (sVacuumFrameBitCount > 0 && modelRadius > 0.0f) {
+        const float size = kVacuumBitRadius / modelRadius;
+        const xm::Mat4 token = chamber * xm::scale(size);
+        gpu::EyeView bitEye{};
+        vr::toRowMajor(eye.view * token, bitEye.view);
+        vr::toRowMajor(eye.proj, bitEye.proj);
+        gpu::EfbTarget target{fbo, 0, 0, viewport.width, viewport.height};
+        // Each color shares one recorded material and geometry across its instances.
+        std::array<bool, kVacuumDisplayCapacity> drawn{};
+        for (int i = 0; i < sVacuumFrameBitCount; ++i) {
+            if (drawn[i]) continue;
+            const uint32_t rgb = sVacuumFrameBits[i].stored.rgb();
+            float offsets[3 * kVacuumDisplayCapacity];
+            int count = 0;
+            for (int j = i; j < sVacuumFrameBitCount; ++j) {
+                const auto& bit = sVacuumFrameBits[j];
+                if (bit.stored.rgb() != rgb) continue;
+                const auto offset = bit.position * (1.0f / size);
+                offsets[count * 3 + 0] = offset.x;
+                offsets[count * 3 + 1] = offset.y;
+                offsets[count * 3 + 2] = offset.z;
+                drawn[j] = true;
+                ++count;
+            }
+            gpu::renderer().renderVacuumBits(target, bitEye, rgb, offsets, count);
+        }
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glUseProgram(program);
+    }
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    glBlendEquation(GL_FUNC_ADD);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LESS);
+    glEnable(GL_CULL_FACE);
+    glCullFace(GL_BACK);
+    glDepthMask(GL_FALSE);
+    const xm::Mat4 glass = chamber * xm::scale(kVacuumChamberRadius);
+    const xm::Mat4 glassMvp = viewProj * glass;
+    glBindVertexArray(glassVao);
+    glUniformMatrix4fv(mvp, 1, GL_FALSE, glassMvp.m);
+    glUniformMatrix4fv(modelMatrix, 1, GL_FALSE, glass.m);
+    glUniform4f(tint, 0.52f * brightness, 0.82f * brightness, brightness, 0.30f);
+    glUniform1f(reflection, brightness);
+    glDrawArrays(GL_TRIANGLES, 0, glassVertices);
+    glDepthMask(GL_TRUE);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_BLEND);
+    glDisable(GL_DEPTH_TEST);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, 0);
+    return true;
+}
+
+// Beam from the pointing hand to where it points, plus a reticle there.
+void drawLaser(const vr::EyeInfo& eye, const xm::Mat4& viewProj, bool vacuumDrawn) {
     const float brightness = sVrMode ? hudBrightness() : overlayBrightness();
-    if (!sAimValid || brightness <= 0.0f) return;
+    const bool vacuumGameplay = sVrMode && sVacuumCollectionMode.load() != 0 && !sAimOnPanel;
+    const bool recentAim = vacuumGameplay && sLastAimAt && port_host_time_ns() - sLastAimAt < 80000000;
+    if ((!sAimValid && !recentAim) || brightness <= 0.0f) return;
     // On the giant screen the game's own cursor shows where the controller
     // points, as on a TV: no beam from the controller to it.  The VR layer's
     // own panels have no cursor, so the beam stays for those.  Nor on any
     // screen in 3D, where the cursor lies in the scene's depth and a beam
     // would end on the screen's plane.
     if ((giantScreenActive() || sStereoShown) && !sVrMode && !sAimOnPanel && !vr::setupActive()) return;
-    xm::Vec3 p0 = sAimOrigin, p1 = sAimOrigin + sAimDir * sAimLength;
+    const float beamStart = vacuumDrawn ? kVacuumMouth : 0.0f;
+    const float aimLength = vacuumGameplay ? fmaxf(sAimLength, kVacuumMouth + 0.03f) : sAimLength;
+    xm::Vec3 p0 = sAimOrigin + sAimDir * beamStart, p1 = sAimOrigin + sAimDir * aimLength;
     xm::Vec3 toEye = xm::normalize(eye.position - (p0 + p1) * 0.5f);
     xm::Vec3 across = xm::normalize(xm::cross(sAimDir, toEye));
     // A little wider at the far end, so a beam reaching metres into the
@@ -1047,7 +1391,7 @@ void drawLaser(const vr::EyeInfo& eye, const xm::Mat4& viewProj) {
     // and brightens for a moment when the pointer touches a new target.
     float pulse = 1.0f - (float)(port_host_time_ns() - sTouchPulseAt.load()) / 250000000.0f;
     pulse = pulse > 0.0f ? pulse : 0.0f;
-    float r = (0.008f + 0.01f * sAimLength) * (1.0f + 0.6f * pulse);
+    float r = (0.008f + 0.01f * aimLength) * (1.0f + 0.6f * pulse);
     xm::Vec3 n = xm::normalize(eye.position - p1);
     xm::Vec3 u = xm::normalize(xm::cross(fabsf(n.y) < 0.9f ? xm::Vec3{0, 1, 0} : xm::Vec3{1, 0, 0}, n));
     xm::Vec3 v = xm::cross(n, u);
@@ -1243,6 +1587,9 @@ extern "C" uint64_t port_gx_recording_frame(void);
 std::mutex sRayLock;
 bool sRayValid = false;
 float sRayWorld[6];
+xm::Vec3 sVacuumIntakeWorld{};
+float sVacuumArrivalRadius = 0.0f;
+bool sVacuumIntakeValid = false;
 
 }  // namespace
 
@@ -1274,7 +1621,11 @@ extern "C" float port_vr_particle_emission_scale(void) {
     if (quality == 2) return 0.5f;
     return sParticleEmissionScale.load();
 }
-extern "C" void port_vr_diorama_new_level(void) { sRecenterDiorama.store(kRecenterNewLevel); }
+extern "C" void port_vr_diorama_new_level(void) {
+    sRecenterDiorama.store(kRecenterNewLevel);
+    std::lock_guard<std::mutex> lock(sVacuumBitsLock);
+    sVacuumBitCount = 0;
+}
 
 namespace {
 std::atomic<const void*> sTransitHost{nullptr};
@@ -1309,6 +1660,50 @@ extern "C" void port_vr_pointer_touched(unsigned long long id) {
     }
     sLastTouchId.store(id);
     sLastTouchSeen.store(now);
+}
+
+extern "C" int port_vr_star_bit_collection_mode(void) { return sVacuumCollectionMode.load(); }
+
+extern "C" void port_vr_star_bit_stored(unsigned char red, unsigned char green, unsigned char blue) {
+    std::lock_guard<std::mutex> lock(sVacuumBitsLock);
+    if (sVacuumBitCount == kVacuumDisplayCapacity) return;
+    sVacuumBits[sVacuumBitCount++] = {{red, green, blue}, ++sVacuumBitSerial};
+}
+
+extern "C" int port_vr_star_bit_spent(unsigned char* color) {
+    if (sVacuumCollectionMode.load() == 0) return 0;
+
+    std::lock_guard<std::mutex> lock(sVacuumBitsLock);
+    if (sVacuumBitCount == 0) return 0;
+    const auto& stored = sVacuumBits[--sVacuumBitCount].color;
+    std::copy(stored.begin(), stored.end(), color);
+    return 1;
+}
+
+extern "C" int port_vr_vacuum_colors(uint32_t* colors, int capacity) {
+    if (sVacuumCollectionMode.load() == 0) return 0;
+
+    std::lock_guard<std::mutex> lock(sVacuumBitsLock);
+    int count = 0;
+    for (int i = 0; i < sVacuumBitCount && count < capacity; ++i) {
+        const uint32_t rgb = sVacuumBits[i].rgb();
+        if (std::find(colors, colors + count, rgb) == colors + count) colors[count++] = rgb;
+    }
+    return count;
+}
+
+extern "C" void port_vr_vacuum_model_radius(float radius) {
+    sVacuumModelRadius.store(radius);
+}
+
+extern "C" int port_vr_star_bit_intake(float* position, float* arrivalRadius) {
+    std::lock_guard<std::mutex> lock(sRayLock);
+    if (!sVacuumIntakeValid) return 0;
+    position[0] = sVacuumIntakeWorld.x;
+    position[1] = sVacuumIntakeWorld.y;
+    position[2] = sVacuumIntakeWorld.z;
+    if (arrivalRadius) *arrivalRadius = sVacuumArrivalRadius;
+    return 1;
 }
 
 extern "C" void port_vr_pointer_depth(float depth) {
@@ -1350,10 +1745,8 @@ extern "C" int port_vr_hand_matrix(int hand, float* mtx, float* grip) {
     }
     if (!pose.valid) return 0;
 
-    // The measured Galaxy mesh extends chiefly along model +Z. The user's
-    // calibration is a 90-degree yaw left on both hands; the right hand also
-    // rolls 180 degrees first. After those corrections +Z follows the aim
-    // direction, while the two mirrored meshes sit palm-to-palm correctly.
+    // The Galaxy glove mesh extends along model +Z, so place that axis along
+    // the controller's aim and calibrate the remaining axes below.
     xm::Vec3 forwardStage = xm::rotate(pose.orientation, {0, 0, -1});
     xm::Vec3 upStage = xm::rotate(pose.orientation, {0, 1, 0});
     xm::Vec3 rightStage = xm::rotate(pose.orientation, {1, 0, 0});
@@ -1362,12 +1755,10 @@ extern "C" int port_vr_hand_matrix(int hand, float* mtx, float* grip) {
     xm::Vec3 forwardWorld = vr::stageDirToWorld(sRig, forwardStage);
     xm::Vec3 upWorld = vr::stageDirToWorld(sRig, upStage);
     xm::Vec3 rightWorld = vr::stageDirToWorld(sRig, rightStage);
-    // Left: yaw -90, then Y +180 (clockwise as seen by the player). Right:
-    // roll 180, yaw -90, then Y -180 (counter-clockwise). At exactly 180
-    // degrees the two directions have the same mathematical endpoint; the
-    // final axes below express that endpoint without ambiguous Euler order.
-    xm::Vec3 modelX = hand == 0 ? rightWorld * -1.0f : rightWorld;
-    xm::Vec3 modelY = hand == 0 ? upWorld : upWorld * -1.0f;
+    // Roll about the pointing axis as seen by the player looking along
+    // the fingers: counterclockwise on the left, clockwise on the right.
+    xm::Vec3 modelX = upWorld * -1.0f;
+    xm::Vec3 modelY = rightWorld * -1.0f;
     xm::Vec3 modelZ = forwardWorld;
     // The mesh measures 38.93 units from cuff to fingertips. 0.0053 m per
     // unit makes it 20.6 cm overall and about 18.1 cm wrist-to-tip, matching
@@ -1532,6 +1923,7 @@ vr::Setting sSettings[] = {
      [](float x) { sSpatialAudioMinVolume.store(x); }},
     {"vr_hands", 0.0f, 1.0f, 1.0f, [] { return sVrHands.load() ? 1.0f : 0.0f; }, [](float x) { sVrHands.store(x != 0.0f); }},
     {"hand_hud", 0.0f, 1.0f, 1.0f, [] { return sHandHud.load() ? 1.0f : 0.0f; }, [](float x) { sHandHud.store(x != 0.0f); }},
+    {"star_bit_vacuum", 0.0f, 1.0f, 0.0f, FLAG(sStarBitVacuum)},
     {"passthrough_sky", 0.0f, 1.0f, 0.0f, [] { return sPassthroughSky.load() ? 1.0f : 0.0f; },
      [](float x) { sPassthroughSky.store(x != 0.0f); }},
     {"passthrough_sky_strength", 0.0f, 0.6f, 0.20f, [] { return sPassthroughSkyStrength.load(); },
@@ -1568,6 +1960,32 @@ void takeDefaults() {
 }  // namespace
 
 namespace vr {
+
+bool updateStarBitVacuum(int hand, float grip, bool pointerMenu) {
+    const auto& renderer = gpu::renderer();
+    constexpr uint32_t nonGameplay = PORT_GX_CAMERA_SCRIPTED | PORT_GX_CAMERA_POINTER_UI | PORT_GX_CAMERA_TEXT_UI;
+    const bool gameplay = sStarBitVacuum && sVrMode && renderer.hasFrame() && sRig.valid &&
+                          (renderer.camera().flags & PORT_GX_CAMERA_PLAYER) && !(renderer.camera().flags & nonGameplay) &&
+                          !pointerMenu && !settingsMenuOpen() && !settingsShown() && !setupActive() && !sSaveWindowVisible.load();
+    const bool previouslyGripped = sVacuumGrip;
+    sVacuumGrip = grip > (previouslyGripped ? 0.55f : 0.75f);
+    HandPose palm;
+    {
+        std::lock_guard<std::mutex> lock(sHandPoseLock);
+        palm = sHandPose[hand];
+    }
+    if (!gameplay || !palm.valid || !sVacuumGrip) {
+        sVacuumHeld = false;
+    } else if (!previouslyGripped && sVacuumHipValid && xm::length(palm.position - sVacuumHip) < 0.14f) {
+        sVacuumHeld = true;
+    }
+    if (!sVacuumHeld) {
+        sVacuumCollectionMode.store(gameplay ? 1 : 0);
+        std::lock_guard<std::mutex> lock(sRayLock);
+        sVacuumIntakeValid = false;
+    }
+    return sVacuumHeld;
+}
 
 const Setting* findSetting(const char* key) {
     takeDefaults();
@@ -1646,6 +2064,16 @@ bool leftHandedMotion() { return !sGalaxyQuestVr.load() && sLeftHandedMotion; }
 void recenterDiorama() {
     port_log("tabletop: RECENTER requested");
     sRecenterDiorama.store(kRecenterManual);
+}
+void recenterDioramaAfterSpaceChange() {
+    if (sVrMode && !sGalaxyQuestVr.load()) {
+        if (sRigParams.staticWorld) {
+            recenterDiorama();
+        } else {
+            port_log("tabletop: RECENTER requested, preserving zoom");
+            sRecenterDiorama.store(kRecenterKeepZoom);
+        }
+    }
 }
 void alignMarioDiorama() { sAlignMarioDiorama.store(true); }
 float spinShakeSpeed() { return 2.5f * sSpinShakeStrength; }
@@ -2390,9 +2818,11 @@ void beginFrame(const FrameInfo& frame) {
         // applying its selected framing behavior.
         sRecenterAfterFrame = sLastFrame + 1;
         sRecenterIsNewLevel = recenterRequest == kRecenterNewLevel;
-    } else if (recenterRequest == kRecenterManual) {
+        sRecenterKeepZoom = false;
+    } else if (recenterRequest == kRecenterManual || recenterRequest == kRecenterKeepZoom) {
         sRecenterAfterFrame = sLastFrame ? sLastFrame : 1;
         sRecenterIsNewLevel = false;
+        sRecenterKeepZoom = recenterRequest == kRecenterKeepZoom;
     }
     bool recenterNow = sRecenterAfterFrame && sLastFrame >= sRecenterAfterFrame;
     sUploadNs = port_host_time_ns() - frameStartNs;
@@ -2423,6 +2853,25 @@ void beginFrame(const FrameInfo& frame) {
     // Keep the captured pose through the panel's closing fade, then put the
     // ordinary gameplay HUD back at its established stage-space position.
     if (!pauseMenuOpen && !settingsShown()) sPausePoseActive = false;
+    if (sStarBitVacuum && sVrMode) {
+        xm::Vec3 look = xm::rotate(frame.eyes[0].orientation, {0, 0, -1});
+        look.y = 0.0f;
+        if (xm::length(look) > 0.15f) {
+            const float follow = sVacuumHipValid ? fminf(1.0f, dt * 4.0f) : 1.0f;
+            xm::Vec3 direction = xm::normalize(sVacuumFacing * (1.0f - follow) + xm::normalize(look) * follow);
+            if (xm::length(direction) > 0.5f) sVacuumFacing = direction;
+        }
+        const xm::Vec3 head = (frame.eyes[0].position + frame.eyes[1].position) * 0.5f;
+        const xm::Vec3 side = xm::cross(sVacuumFacing, {0, 1, 0});
+        sVacuumHip = head + xm::Vec3{0, -0.61f, 0} + side * (leftHandedMotion() ? -0.27f : 0.27f) - sVacuumFacing * 0.10f;
+        sVacuumHipValid = true;
+        updateVacuumChamber(dt, frame);
+        float glow = sVacuumCollectionMode.load() == 2 ? 1.0f : 0.0f;
+        sVacuumGlow += (glow - sVacuumGlow) * fminf(1.0f, dt * 16.0f);
+        sVacuumSpin = fmodf(sVacuumSpin + dt * 32.0f * sVacuumGlow, 6.2831853f);
+    } else {
+        sVacuumHipValid = false;
+    }
     sPauseMenuWasOpen = pauseMenuOpen;
     if (r.hasFrame() && !(r.camera().flags & PORT_GX_CAMERA_SCRIPTED) && sHandHudNarrativeHold > 0.0f) {
         sHandHudNarrativeHold = fmaxf(0.0f, sHandHudNarrativeHold - dt);
@@ -2502,11 +2951,12 @@ void beginFrame(const FrameInfo& frame) {
                 if (xm::length(forward) < 0.05f) forward = {0, 0, -1};
                 forward = xm::normalize(forward);
                 sRigParams.anchor = head + forward * sDioramaHomeDistance - xm::Vec3{0, 1, 0} * sDioramaHomeHeight;
-                sRigParams.scale = 0.1f / 500.0f;
+                if (!sRecenterKeepZoom) sRigParams.scale = 0.1f / 500.0f;
                 sRig.valid = false;
             }
             sRecenterAfterFrame = 0;
             sRecenterIsNewLevel = false;
+            sRecenterKeepZoom = false;
 
             // A pipe/zone transition can leave the game camera framing an
             // event target even while Mario is valid. For this rig update,
@@ -2570,7 +3020,7 @@ void beginFrame(const FrameInfo& frame) {
         if (applyRecenter) {
             xm::Vec3 mario{camera.player[0], camera.player[1], camera.player[2]};
             xm::Vec3 placed = worldToStage(sRig, sRigParams, mario);
-            port_log("tabletop: recentered on Mario at %.2f %.2f %.2f, widest view", placed.x, placed.y, placed.z);
+            port_log("tabletop: recentered on Mario at %.2f %.2f %.2f, size %.2fx", placed.x, placed.y, placed.z, sRigParams.scale * 500.0f);
         }
         static const bool sRigLog = getenv("PETARI_RIGLOG") != nullptr;
         if (sRigLog && wasValid && (sRig.snapped || sRig.turnRate > 1.0f)) {
@@ -2711,6 +3161,7 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
     const EyeInfo& ei = frame.eyes[eye];
     xm::Mat4 viewProj = ei.proj * ei.view;
     Extent used{width, height};
+    bool vacuumDrawn = false;
 
     if (r.hasFrame() && sVrMode) {
         // With Super Resolution the diorama goes out at its render size (the
@@ -2853,6 +3304,17 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
         glUniform4f(blit.wipeColor, lin((wipeRgb >> 16) & 255), lin((wipeRgb >> 8) & 255), lin(wipeRgb & 255), (float)used.width / (float)used.height);
         glBindVertexArray(sVao);
         glDrawArrays(GL_TRIANGLES, 0, 3);
+        const uint32_t nonGameplay = PORT_GX_CAMERA_SCRIPTED | PORT_GX_CAMERA_POINTER_UI | PORT_GX_CAMERA_TEXT_UI;
+        if (sVacuumHipValid && !settingsShown() && !sPausePoseActive && !sSaveWindowVisible.load() &&
+            !handHudNarrative() && !(r.camera().flags & nonGameplay) && hudBrightness() > 0.0f) {
+            if (!sVacuumHeld) {
+                drawStarBitVacuum(ei, fbo, used, sVacuumHip, {0, -1, 0}, sVacuumFacing);
+            } else if (sAimValid && !sAimOnPanel && xm::length(xm::cross(sAimDir, sAimUp)) > 0.01f) {
+                const xm::Vec3 up = xm::cross(xm::normalize(xm::cross(sAimDir, sAimUp)), sAimDir);
+                vacuumDrawn = drawStarBitVacuum(ei, fbo, used,
+                                               sAimOrigin - up * (0.073f * kVacuumScale), sAimDir, up);
+            }
+        }
         if (!sUiLayers && !handHudOnHands()) {
             drawQuad(sHud.color, viewProj * panelModel(hudCenter(), kHudWidth, (float)sHud.width / sHud.height, hudOrientation()), false, 1.0f,
                      hudBrightness());
@@ -2911,7 +3373,7 @@ Extent renderEye(int eye, const FrameInfo& frame, GLuint fbo, int width, int hei
         settingsDraw(viewProj);
         setupDraw(viewProj);
     }
-    drawLaser(ei, viewProj);
+    drawLaser(ei, viewProj, vacuumDrawn);
     drawSkipIndicator(frame, viewProj);
     glBindVertexArray(0);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -3082,13 +3544,17 @@ void pointerLost() {
     sAimValid = false;
     std::lock_guard<std::mutex> lock(sRayLock);
     sRayValid = false;
+    sVacuumIntakeValid = false;
+    if (sVacuumCollectionMode.load() == 2) sVacuumCollectionMode.store(1);
 }
 
-bool pointerFromRay(xm::Vec3 origin, xm::Vec3 dir, float* x, float* y) {
+bool pointerFromRay(xm::Vec3 origin, xm::Vec3 dir, float* x, float* y, xm::Vec3 aimUp) {
     bool hit = pointerFromRayImpl(origin, dir, x, y);
     sAimValid = true;
+    sLastAimAt = port_host_time_ns();
     sAimOnPanel = false;  // until setAimLength says so
     sAimOrigin = origin;
+    sAimUp = aimUp;
     sAimDir = xm::normalize(dir);
     {
         std::lock_guard<std::mutex> lock(sRayLock);
@@ -3098,6 +3564,12 @@ bool pointerFromRay(xm::Vec3 origin, xm::Vec3 dir, float* x, float* y) {
             xm::Vec3 d = xm::normalize(stageDirToWorld(sRig, sAimDir));
             float w[6] = {o.x, o.y, o.z, d.x, d.y, d.z};
             memcpy(sRayWorld, w, sizeof(w));
+            if (sVacuumHeld && sPointerInWorld.load() && sRigParams.scale > 0.0f) {
+                sVacuumIntakeWorld = stageToWorld(sRig, sRigParams, origin + sAimDir * kVacuumMouth);
+                sVacuumArrivalRadius = 0.014f / sRigParams.scale;
+                sVacuumIntakeValid = true;
+                sVacuumCollectionMode.store(2);
+            }
         }
     }
     (void)hit;

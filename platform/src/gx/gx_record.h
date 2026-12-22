@@ -104,7 +104,10 @@ enum Marker : uint32_t {
     MARK_POINTER_END = 9,
     MARK_PARTICLE_BEGIN = 10,
     MARK_PARTICLE_END = 11,
+    MARK_VACUUM_BIT_END = 12,
 };
+
+constexpr uint32_t kVacuumBitMarker = 0x01000000;  // lower 24 bits carry RGB
 
 struct Frame {
     // GPU register state when the frame started (replay starts from here).

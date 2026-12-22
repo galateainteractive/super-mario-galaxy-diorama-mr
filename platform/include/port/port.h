@@ -122,6 +122,7 @@ void port_set_paused(int paused);
 int port_is_paused(void);
 // Recreate the Android output stream after the activity regains audio focus.
 void port_audio_resume(void);
+void port_audio_vacuum_tap(float strength, float pan);
 
 // A video retrace timed by the headset's display (vi.cpp).  While these keep
 // coming, the free-running 59.94 Hz clock stays quiet, so every game frame
@@ -155,6 +156,14 @@ int port_stage_region_entry(int region, int entry);  // global stage index, or -
 void port_stage_request(int index, int scenario);
 int port_stage_request_pending(void);
 int port_stage_take_request(int* index, int* scenario);
+int port_vr_star_bit_collection_mode(void);  // 0 normal, 1 blocked, 2 suction
+int port_vr_star_bit_intake(float* position, float* arrival_radius);  // world space; radius is optional
+void port_vr_star_bit_stored(unsigned char red, unsigned char green, unsigned char blue);
+int port_vr_star_bit_spent(unsigned char* color);  // RGB of the last visible bit, if any
+enum { PORT_VR_VACUUM_CAPACITY = 18 };
+int port_vr_vacuum_colors(uint32_t* colors, int capacity);
+void port_vr_vacuum_model_radius(float radius);
+void port_gx_vacuum_bit(int rgb);  // packed RGB, or -1 to end the draw group
 // A new GameScene will recenter the tabletop at its widest view.
 void port_vr_diorama_new_level(void);
 

@@ -10,6 +10,12 @@ by the SMGCommunity (https://github.com/SMGCommunity/Petari), with this
 port's changes. Petari is dedicated to the public domain under CC0 1.0
 Universal: see [decomp/LICENSE-Petari.txt](decomp/LICENSE-Petari.txt).
 
+## Star Bit Vacuum model
+
+`platform/src/xr/vr_vacuum_mesh.h` adapts the collector model from
+[rhythmerc/GalaxyQuest](https://github.com/rhythmerc/GalaxyQuest/tree/2347e33ca990369cb2099df93d503be4f2885e9b/platform/data/gear)
+under the [Unlicense](https://github.com/rhythmerc/GalaxyQuest/blob/2347e33ca990369cb2099df93d503be4f2885e9b/LICENSE).
+
 ## AMD FidelityFX CAS
 
 `platform/src/xr/vr_game.cpp` contains a port of the contrast adaptive

@@ -78,6 +78,7 @@ struct App {
     XrSpace localSpace = XR_NULL_HANDLE, viewSpace = XR_NULL_HANDLE;
     bool facePlayerDue = false;  // a session began, or the player recentred the view: the app's space is set to the head's pose
     XrTime facePlayerAfter = 0;  // not before this time (when a recentring takes effect)
+    bool localSpaceChangePending = false;
     // Where the head was and which way it faced (about the vertical) when
     // the app's space was last set to it; the app's space is that, pitched
     // up by the view tilt (vr::viewTilt, degrees).
@@ -987,6 +988,13 @@ void updateInput(App& a, XrTime time) {
             vr::setHandPose(h, false, {}, {}, grip[h]);
         }
     }
+    const bool gamePointerMenu = gpu::renderer().hasFrame() &&
+                                 (gpu::renderer().camera().flags & PORT_GX_CAMERA_POINTER_UI);
+    float leftTrigger = getFloat(a, a.triggerAction, a.handPath[0]);
+    float rightTrigger = getFloat(a, a.triggerAction, a.handPath[1]);
+    const bool remoteTrigger = (leftHanded ? leftTrigger : rightTrigger) > 0.5f;
+    const bool vacuumHeld = vr::updateStarBitVacuum(remoteHand, grip[remoteHand], gamePointerMenu);
+    const uint32_t vacuumMask = vacuumHeld ? 1u << remoteHand : 0;
     xm::Vec3 tabletopHands[2]{};
     uint32_t tabletopMask = 0;
     bool tabletopGrips = vr::tabletopActive();
@@ -995,6 +1003,7 @@ void updateInput(App& a, XrTime time) {
         constexpr XrSpaceLocationFlags positionValid = XR_SPACE_LOCATION_POSITION_VALID_BIT;
         for (int h = 0; h < 2; h++) {
             a.tabletopGrabbed[h] = a.tabletopGrabbed[h] ? grip[h] > 0.55f : grip[h] > 0.75f;
+            if (vacuumMask & (1u << h)) continue;
             XrSpaceLocation hand{XR_TYPE_SPACE_LOCATION};
             if (XR_SUCCEEDED(xrLocateSpace(a.aimSpace[h], a.appSpace, time, &hand)) &&
                 (hand.locationFlags & positionValid) && a.tabletopGrabbed[h]) {
@@ -1006,19 +1015,15 @@ void updateInput(App& a, XrTime time) {
         a.tabletopGrabbed[0] = a.tabletopGrabbed[1] = false;
     }
     vr::updateTabletopGesture(tabletopMask, tabletopHands);
-    const bool gamePointerMenu = gpu::renderer().hasFrame() &&
-                                 (gpu::renderer().camera().flags & PORT_GX_CAMERA_POINTER_UI);
     const bool leftConfirmContext = leftHanded &&
                                     (gamePointerMenu || vr::settingsMenuOpen() || vr::setupActive());
     // Default physical controls: A = jump, right trigger = B, left trigger = Z,
     // left grip = C, Menu = +, X = -, right stick = D-pad. Left-handed controls
     // swap the trigger roles and use X for A only while a pointer menu is active.
     if (getBool(a, a.aAction) && !leftConfirmContext) pad.buttons |= W_A;
-    float leftTrigger = getFloat(a, a.triggerAction, a.handPath[0]);
-    float rightTrigger = getFloat(a, a.triggerAction, a.handPath[1]);
-    if ((leftHanded ? leftTrigger : rightTrigger) > 0.5f) pad.buttons |= W_B;
+    if (remoteTrigger) pad.buttons |= W_B;
     if ((leftHanded ? rightTrigger : leftTrigger) > 0.5f) pad.buttons |= W_Z;
-    if (grip[0] > 0.6f && !(tabletopMask & 1u)) pad.buttons |= W_C;
+    if (grip[0] > 0.6f && !((tabletopMask | vacuumMask) & 1u)) pad.buttons |= W_C;
     // Menu and X are + and -; a press of either also asks for the pause
     // menu (port_input_set), which the game opens at once or as soon as it
     // allows it: on the Wii + or - had to be held for 12 frames, with no A,
@@ -1073,7 +1078,7 @@ void updateInput(App& a, XrTime time) {
         spinFrames = 6;
     }
     for (int h = 0; h < 2; h++) {
-        if (tabletopMask & (1u << h)) continue;
+        if ((tabletopMask | vacuumMask) & (1u << h)) continue;
         XrSpaceVelocity vel{XR_TYPE_SPACE_VELOCITY};
         XrSpaceLocation vloc{XR_TYPE_SPACE_LOCATION};
         vloc.next = &vel;
@@ -1120,7 +1125,7 @@ void updateInput(App& a, XrTime time) {
     if (aimTracked) {
         aimFrom = {loc.pose.position.x, loc.pose.position.y, loc.pose.position.z};
         aimDir = xm::rotate(aimQ, {0, 0, -1});
-        pad.pointerValid = vr::pointerFromRay(aimFrom, aimDir, &pad.pointerX, &pad.pointerY);
+        pad.pointerValid = vr::pointerFromRay(aimFrom, aimDir, &pad.pointerX, &pad.pointerY, xm::rotate(aimQ, {0, 1, 0}));
     }
     if (aimTracked != a.aimTracked) {
         // A controller that is asleep, set down or out of the cameras' view:
@@ -1287,6 +1292,8 @@ void handleEvents(App& a, bool& quit) {
             } else if (a.state == XR_SESSION_STATE_STOPPING) {
                 xrEndSession(a.session);
                 a.sessionRunning = false;
+                a.localSpaceChangePending = false;
+                a.facePlayerAfter = 0;
             } else if (a.state == XR_SESSION_STATE_EXITING || a.state == XR_SESSION_STATE_LOSS_PENDING) {
                 quit = true;
             }
@@ -1304,6 +1311,7 @@ void handleEvents(App& a, bool& quit) {
             if (rc->referenceSpaceType == XR_REFERENCE_SPACE_TYPE_LOCAL) {
                 a.facePlayerDue = true;
                 a.facePlayerAfter = rc->changeTime;
+                a.localSpaceChangePending = true;
             }
             break;
         }
@@ -1346,16 +1354,17 @@ void handleEvents(App& a, bool& quit) {
 // LOCAL has moved, and when the head's pose jumps in a session's first
 // seconds: a headset just woken up may still be finding its place in the
 // room, and takes LOCAL's contents with it when it does.
-void setAppSpace(App& a, const XrPosef& poseInLocal) {
+bool setAppSpace(App& a, const XrPosef& poseInLocal) {
     XrReferenceSpaceCreateInfo rs{XR_TYPE_REFERENCE_SPACE_CREATE_INFO};
     rs.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL;
     rs.poseInReferenceSpace = poseInLocal;
     XrSpace space = XR_NULL_HANDLE;
     if (XR_FAILED(xrCreateReferenceSpace(a.session, &rs, &space))) {
-        return;
+        return false;
     }
     xrDestroySpace(a.appSpace);
     a.appSpace = space;
+    return true;
 }
 
 // The view tilt (screen_tilt, diorama_tilt): the app's space is pitched up
@@ -1363,18 +1372,19 @@ void setAppSpace(App& a, const XrPosef& poseInLocal) {
 // or the screen, the panels, the pointer) is lifted together and the
 // controllers stay lined up with it.  Looking straight ahead (or lying
 // back) then shows what was below the eyes.
-void setTiltedAppSpace(App& a) {
+bool setTiltedAppSpace(App& a) {
     float tilt = vr::viewTilt();
     float sy = sinf(a.levelYaw * 0.5f), cy = cosf(a.levelYaw * 0.5f);
     float sp = sinf(tilt * 0.5f * 0.017453293f), cp = cosf(tilt * 0.5f * 0.017453293f);
     XrPosef pose{};
     pose.orientation = {cy * sp, sy * cp, -sy * sp, cy * cp};  // the turn about the vertical, then the pitch about the right axis
     pose.position = a.levelPos;
-    setAppSpace(a, pose);
+    if (!setAppSpace(a, pose)) return false;
     if (tilt != a.tiltApplied) {
         port_log("vr: view tilt %.0f deg", tilt);
     }
     a.tiltApplied = tilt;
+    return true;
 }
 
 void dropHeldEye(App& a);
@@ -1422,12 +1432,17 @@ void updateAppSpace(App& a, XrTime time) {
     if (!a.facePlayerDue || time < a.facePlayerAfter) {
         return;
     }
-    a.facePlayerDue = false;
-    a.levelValid = true;
     a.levelYaw = yaw;
     a.levelPos = loc.pose.position;
-    setTiltedAppSpace(a);
+    if (!setTiltedAppSpace(a)) return;
+    a.facePlayerDue = false;
+    a.facePlayerAfter = 0;
+    a.levelValid = true;
     dropHeldEye(a);
+    if (a.localSpaceChangePending) {
+        a.localSpaceChangePending = false;
+        vr::recenterDioramaAfterSpaceChange();
+    }
     // The head in the new space, for the log: straight ahead at its origin.
     float now = 0.0f;
     XrSpaceLocation check{XR_TYPE_SPACE_LOCATION};
@@ -1669,6 +1684,8 @@ void recreateXrSession(App& a) {
     a.lastHeadValid = false;
     a.facePlayerDue = true;
     a.faceWatchStart = true;
+    a.facePlayerAfter = 0;
+    a.localSpaceChangePending = false;
     a.requestedHz = 0.0f;
     a.displayHz = 0.0f;
     a.droppedFramePath = XR_NULL_PATH;

@@ -88,7 +88,7 @@ void hintScreenRoom(char* out, size_t size) {
     if (!vr::passthroughAvailable()) {
         snprintf(out, size, "Not available on this headset");
     } else {
-        snprintf(out, size, "Room around virtual screens when passthrough is off");
+        snprintf(out, size, "Show your room around virtual screens");
     }
 }
 bool sharpenOn() { return setting("sharpening"); }
@@ -235,23 +235,23 @@ const Item kScreenItems[] = {
     {"stereo_resolution", "3D resolution", "Size of each eye's picture", kStepper, 0.5f, 1.0f, 0.05f, "%.2f", stereoOn},
 };
 const Item kDioramaItems[] = {
-    {"galaxyquest_vr", "GalaxyQuest VR", "Original VR settings, on-screen HUD, immersive cutscenes", kSwitch},
+    {"galaxyquest_vr", "GalaxyQuest VR", "Original VR camera and on-screen HUD", kSwitch},
     {"diorama_distance", "Diorama distance", nullptr, kSlider, 0.6f, 10.0f, 0.2f, "%.1f m", nullptr, hintDiorama},
     {"diorama_height", "Height", "Mario below your eyes", kStepper, 0.0f, 1.6f, 0.05f, "%.2f m"},
     {"diorama_tilt", "View tilt", nullptr, kStepper, -20.0f, 90.0f, 5.0f, nullptr, nullptr, hintDioramaTilt, nullptr, tiltText},
     {"diorama_scale", "World size", "0.1 is tiny; 1.0 is the usual size", kStepper, 0.1f, 3.0f, 0.1f, "%.1f"},
-    {"passthrough_sky", "Sky background", "Show this world's real sky behind the diorama", kSwitch, 0, 0, 0, nullptr, passthroughUsable},
-    {"passthrough_tint", "Room color tint", "Keep the real room; borrow this world's sky color", kSwitch, 0, 0, 0, nullptr, passthroughUsable},
+    {"passthrough_sky", "Sky background", "Show the game's sky behind the model", kSwitch, 0, 0, 0, nullptr, passthroughUsable},
+    {"passthrough_tint", "Room color tint", "Tint your room with the sky color", kSwitch, 0, 0, 0, nullptr, passthroughUsable},
     {"static_diorama", "Static diorama", "Fixed world; two grips can turn it in 3D", kSwitch},
-    {"keep_diorama_view", "Keep view on new level", "Preserve the current position, size and angle", kSwitch},
+    {"keep_diorama_view", "Keep view on new level", "Keep your position, zoom and angle", kSwitch},
     {"diorama_align_mario", "Align static world", "Turn around Mario until he stands upright", kAction, 0, 0, 0, nullptr, staticDioramaOn, nullptr,
      nullptr, alignMarioText, alignMarioGet, alignMarioSet},
     {"diorama_recenter", "Recenter diorama", "Mario in front at the widest view", kAction, 0, 0, 0, nullptr, nullptr, nullptr, nullptr,
      recenterText, recenterGet, recenterSet},
 };
 const Item kMotionItems[] = {
-    {"keep_gravity_heading", "Fixed view on gravity change", "GalaxyQuest VR: gravity arrows and Bee Mario", kSwitch},
-    {"spatial_audio", "Spatial game audio", "Mario and world sounds follow the headset", kSwitch},
+    {"keep_gravity_heading", "Fixed view on gravity change", "VR gravity arrows and honeycomb walls", kSwitch},
+    {"spatial_audio", "Spatial game audio", "Hear sounds from their 3D positions", kSwitch},
     {"left_handed_motion", "Left-handed controls", "Left trigger shoots; X confirms menus", kSwitch},
     {"follow_smoothing", "Follow smoothing", "How gently the world follows Mario", kStepper, 0.0f, 0.5f, 0.02f, "%.2f s"},
     {"turn_smoothing", "Turn smoothing", "How gently it turns with gravity", kStepper, 0.0f, 1.5f, 0.05f, "%.2f s"},
@@ -273,7 +273,8 @@ const Item kPictureItems[] = {
     {"refresh_rate", "Refresh rate", "120 fits the game's 60 frames a second", kStepper, 0, 0, 0, "%.0f Hz", nullptr, nullptr, refreshOptions},
     {"high_clocks", "High clocks", "Faster CPU and GPU; from the next start", kSwitch},
 };
-const Item kGameItems[] = {
+constexpr Item kGameItems[] = {
+    {"star_bit_vacuum", "Star Bit Vacuum", "Grab at your hip, then aim to collect", kSwitch},
     {"language", "Language", nullptr, kStepper, 0, 0, 0, nullptr, severalLanguages, hintLanguage, languageOptions, languageText, languageGet,
      languageSet, languageFile},
     {"invert_camera", "Invert camera", nullptr, kSwitch, 0, 0, 0, nullptr, nullptr, hintInvert},
@@ -283,7 +284,7 @@ const Item kGameItems[] = {
     {"spin_shake_strength", "Spin shake strength", "Lower needs a gentler shake", kSlider, 0.2f, 1.6f, 0.1f, nullptr, nullptr, nullptr, nullptr,
      spinStrengthText},
     {"skip_hold", "Hold A to skip", "Cutscenes and dialogues", kStepper, 0.0f, 3.0f, 0.25f, nullptr, nullptr, nullptr, nullptr, skipText},
-    {"immersive_cutscenes", "Immersive cutscenes", "Keep real-time scripted scenes in the diorama", kSwitch, 0, 0, 0, nullptr, dioramaOn},
+    {"immersive_cutscenes", "Immersive cutscenes", "Keep real-time cutscenes in VR", kSwitch, 0, 0, 0, nullptr, dioramaOn},
     {"vr_hands", "Mario gloves", "Show Mario's gloves on your hands", kSwitch},
     {"hand_hud", "Hand HUD", "Small counters above your hands", kSwitch},
 };
@@ -314,6 +315,7 @@ FITS(kLevelItems);
 #undef FITS
 const int kTabCount = (int)(sizeof(kTabs) / sizeof(kTabs[0]));
 const int kLevelTab = kTabCount - 1;
+const int kGameTab = kLevelTab - 1;
 Item sLevelRows[kMaxItems];
 Tab sLevelTab{"Level", sLevelRows, 0};
 constexpr int kLevelVisibleRows = 10;
@@ -344,7 +346,8 @@ void buildLevelRows() {
             sLevelRows[sLevelTab.count++] = mission;
         }
         Item load = kLevelItems[1];
-        load.label = port_stage_label(sLevelStage);
+        load.label = "Load mission";
+        load.hint = port_stage_label(sLevelStage);
         sLevelRows[sLevelTab.count++] = load;
     }
 }
@@ -405,7 +408,13 @@ const xm::Vec3 kDefaultCenter{0.60f, -0.12f, -0.88f};
 // under them the tab's settings, one row each (a slider takes two).
 const float kDefaultsX0 = 448.0f, kDefaultsX1 = 608.0f, kDefaultsY0 = 24.0f, kDefaultsY1 = 70.0f;
 const float kTabsY0 = 92.0f, kTabsY1 = 148.0f, kTabsX0 = 24.0f, kTabW = (kTexW - 48.0f) / kTabCount;
-const float kRowsTop = 172.0f, kRowH = 124.0f;
+constexpr float kRowsTop = 172.0f, kRowH = 124.0f;
+constexpr float kGameRowH = 94.0f;
+static_assert([] {
+    int rows = 0;
+    for (const auto& item : kGameItems) rows += item.kind == kSlider ? 2 : 1;
+    return rows * kGameRowH + kRowsTop <= kTexH;
+}(), "Game tab controls must fit in the panel");
 const float kControlY = 42.0f;  // a row's control, below the row's top
 const float kButtonR = 30.0f;
 const float kStepMinusX = 388.0f, kStepPlusX = 580.0f;
@@ -467,23 +476,20 @@ void setupPose() {
     sModel = m;
 }
 
+float currentRowH() { return sTab == kGameTab ? kGameRowH : sTab == 1 ? 103.0f : kRowH; }
+float currentControlY() { return sTab == kGameTab ? 34.0f : sTab == 1 ? 38.0f : kControlY; }
+float currentHintY() { return sTab == kGameTab ? 78.0f : sTab == 1 ? 86.0f : 96.0f; }
+float currentSliderY() { return sTab == kGameTab ? 140.0f : sTab == 1 ? 150.0f : kSliderY; }
+
 // The top of item `index`'s row on the current tab.
 float rowTop(int index) {
     float y = kRowsTop;
-    // The Diorama page has one extra quality choice.  Compact only this page
-    // enough to keep all controls visible; the slider still occupies two
-    // rows and the other tabs retain their established spacing.
-    float rowH = sTab == 1 ? 103.0f : kRowH;
+    float rowH = currentRowH();
     for (int i = 0; i < index; i++) {
         y += currentTab().items[i].kind == kSlider ? 2.0f * rowH : rowH;
     }
     return y;
 }
-
-float currentRowH() { return sTab == 1 ? 103.0f : kRowH; }
-float currentControlY() { return sTab == 1 ? 38.0f : kControlY; }
-float currentHintY() { return sTab == 1 ? 86.0f : 96.0f; }
-float currentSliderY() { return sTab == 1 ? 150.0f : kSliderY; }
 
 // The parts that never change: background and title.
 void drawStatic() {
@@ -564,7 +570,7 @@ void drawPanel() {
         }
         c.text(32, top + currentControlY() + 10.0f, kFontSmall, item.label, live ? bright : dim);
         itemHint(item, text, sizeof(text));
-        c.text(32, top + currentHintY(), kFontSmall, text, dim);
+        c.text(32, top + currentHintY(), kFontSmall, text, live ? bright : dim);
         itemText(item, value, text, sizeof(text));
         float y = top + currentControlY();
         if (item.kind == kSwitch) {
@@ -851,10 +857,10 @@ void logControls() {
             char what[64];
             if (item.kind == kSwitch || item.kind == kAction) {
                 log(kTabs[t].name, isLevelBrowse(item) ? item.label : item.key,
-                    item.kind == kAction ? 496.0f : (kSwitchX0 + kSwitchX1) * 0.5f, top + kControlY);
+                    item.kind == kAction ? 496.0f : (kSwitchX0 + kSwitchX1) * 0.5f, top + currentControlY());
                 continue;
             }
-            float y = item.kind == kSlider ? top + kSliderY : top + kControlY;
+            float y = top + (item.kind == kSlider ? currentSliderY() : currentControlY());
             snprintf(what, sizeof(what), "%s -", item.key);
             log(kTabs[t].name, what, item.kind == kSlider ? kSliderMinusX : kStepMinusX, y);
             snprintf(what, sizeof(what), "%s +", item.key);

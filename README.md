@@ -51,7 +51,8 @@ game in VR through OpenXR.
   planet while the player sees and controls him upside down.
 - **Free tabletop manipulation.** One grip drags the diorama; both grips move,
   freely rotate and resize it around a stable pivot. Recenter places Mario in
-  front at the widest view, and sudden pipe or zone warps recenter
+  front at the widest view. Holding the Meta button also recenters on Mario,
+  retaining the selected zoom in moving Diorama mode. Sudden pipe or zone warps recenter
   automatically. *Align static world* can turn the model around Mario until he
   stands upright again. The same grips remain available when passthrough is
   disabled, in both Static Diorama and the moving presentation.
@@ -75,6 +76,13 @@ game in VR through OpenXR.
   contextual counters sit above the hands during gameplay. Narrative cards
   remain together above the left hand long enough to read; dialogue and menus
   automatically return to the normal panel. Both options can be disabled.
+- **Optional Star Bit Vacuum.** Enable it in the **Game** tab, grab the
+  collector from your hip and point it at Star Bits. The transparent reservoir
+  fills with up to 18 miniature Star Bits using the game's own models and
+  materials. They move when shaken, with directional glass taps proportional
+  to impacts. Use the trigger to fire from the nozzle, consuming a visible bit
+  and matching its color. Release the grip to return the collector to your
+  hip. This option is off by default.
 - **Immersive cutscenes by default.** Real-time scripted scenes and galaxy
   arrivals remain inside the diorama whenever the game has a valid 3D scene.
   Actual menus and pre-rendered movies continue to use the virtual screen,

@@ -64,6 +64,42 @@ std::atomic<u32> sRingWrite{0}, sRingRead{0};
 std::atomic<int> sUnderruns{0};
 bool sPlaying = false;  // callback thread only: the ring had audio last time
 
+// A short synthesized glass tap. Build it when the stream opens so the
+// real-time callback only interpolates samples and adds them to the mix.
+constexpr int kTapRate = 48000;
+constexpr int kTapSamples = 2400;
+float sTapWave[kTapSamples + 1]{};
+std::atomic<u32> sPendingTap{0};  // low byte: strength, next byte: stereo pan
+float sTapCursor = kTapSamples, sTapStep = 1.0f, sTapLeft = 0.0f, sTapRight = 0.0f;
+
+void mixVacuumTap(s16* out, int frames) {
+    const u32 tap = sPendingTap.exchange(0, std::memory_order_relaxed);
+    if (tap || sTapCursor < kTapSamples) {
+        if (port_is_paused()) {
+            sTapCursor = kTapSamples;
+            return;
+        }
+        if (tap) {
+            const float strength = (tap & 255) / 255.0f;
+            const float pan = ((tap >> 8) & 255) / 255.0f;
+            const float gain = strength * 10500.0f;
+            sTapLeft = gain * (1.0f - 0.58f * pan);
+            sTapRight = gain * (0.42f + 0.58f * pan);
+            sTapStep = (float)kTapRate / sDeviceRate * (0.93f + 0.14f * strength);
+            sTapCursor = 0.0f;
+        }
+        for (int i = 0; i < frames && sTapCursor < kTapSamples; ++i) {
+            const int p = (int)sTapCursor;
+            const float sample = sTapWave[p] + (sTapWave[p + 1] - sTapWave[p]) * (sTapCursor - p);
+            const float left = out[i * 2] + sample * sTapLeft;
+            const float right = out[i * 2 + 1] + sample * sTapRight;
+            out[i * 2] = (s16)fmaxf(-32768.0f, fminf(32767.0f, left));
+            out[i * 2 + 1] = (s16)fmaxf(-32768.0f, fminf(32767.0f, right));
+            sTapCursor += sTapStep;
+        }
+    }
+}
+
 FILE* sWav = nullptr;
 u32 sWavFrames = 0;
 
@@ -160,6 +196,7 @@ aaudio_data_callback_result_t dataCallback(AAudioStream*, void*, void* audioData
         sPlaying = true;
     }
     sRingRead.store(r + n, std::memory_order_release);
+    mixVacuumTap(out, numFrames);
     return AAUDIO_CALLBACK_RESULT_CONTINUE;
 }
 
@@ -192,6 +229,17 @@ bool openStream(u32 rate) {
         return false;
     }
     sDeviceRate = AAudioStream_getSampleRate(sStream);
+    sTapCursor = kTapSamples;
+    sPendingTap.store(0, std::memory_order_relaxed);
+    for (int i = 0; i < kTapSamples; ++i) {
+        const float t = (float)i / kTapRate;
+        const float attack = fminf(1.0f, t * 2100.0f);
+        const float tail = fminf(1.0f, (kTapSamples - i) / 360.0f);
+        const float phase = 6.2831853f * t;
+        sTapWave[i] = attack * tail * (0.55f * sinf(2370.0f * phase) * expf(-103.0f * t) +
+                                       0.28f * sinf(3660.0f * phase) * expf(-170.0f * t) +
+                                       0.17f * sinf(5725.0f * phase) * expf(-305.0f * t));
+    }
     // The device-side queue: 3 bursts (12 ms on the Quest) on top of the
     // ring, instead of the default 8.
     int32_t burst = AAudioStream_getFramesPerBurst(sStream);
@@ -278,6 +326,12 @@ extern "C" void port_speaker_push(const s16* samples, int count) {
 
 // Times the device found the ring empty while the game was running.
 extern "C" int port_audio_underruns(void) { return sUnderruns.load(); }
+
+extern "C" void port_audio_vacuum_tap(float strength, float pan) {
+    const u32 volume = (u32)(strength * 255.0f);
+    const u32 stereo = (u32)((pan + 1.0f) * 127.5f);
+    sPendingTap.store((stereo << 8) | volume, std::memory_order_relaxed);
+}
 
 // Audio queued for the device, or -1 without one (the AI then runs on a
 // timer).

@@ -221,6 +221,9 @@ has no effect as things are (the 3D depth while the 3D is off) is dimmed.
 - **Recenter diorama** puts Mario in front of the current headset position at
   the widest zoom. Large pipe and zone warps request the same recenter
   automatically.
+  Holding the Meta button recenters on Mario in both Diorama modes, keeping
+  the current zoom in the moving mode and returning to the widest zoom in
+  Static Diorama.
 - **Keep view on new level** (off by default) preserves the current diorama
   position, size and angle when a new level loads, while moving the pivot to
   the new Mario. The **Recenter diorama** action still returns to the saved
@@ -302,6 +305,12 @@ has no effect as things are (the 3D depth while the 3D is off) is dimmed.
 
 **Game**
 
+- **Star Bit Vacuum** (off by default): grab the collector at your hip with
+  your pointing hand, aim at Star Bits to collect them and pull the pointing
+  hand's trigger to fire from the nozzle. Release the grip to holster it.
+  Up to 18 visible bits accumulate inside the glass, move with the collector
+  and produce directional glass taps when they collide. Each shot removes
+  one visible bit and matches its color.
 - **Language**: the language of the game's texts, among those your disc
   has: English, French, German, Spanish and Italian on the European disc,
   English, French and Spanish on the American one. English by default. The

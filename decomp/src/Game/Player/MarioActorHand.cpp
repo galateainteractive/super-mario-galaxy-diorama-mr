@@ -198,9 +198,8 @@ void MarioActor::drawHand() const {
             continue;
         }
 
-        // Pose 0 is the relaxed/default glove; pose 1 is the first closed
-        // variant. This deliberately stays simple for the Quest prototype.
-        u8 pose = grip[h] > 0.55f ? 1 : 0;
+        // The resting glove uses pose 1. Switch to the fist on squeeze.
+        u8 pose = grip[h] > 0.55f ? 0 : 1;
         if (oldPose[h] <= 7 && oldPose[h] != pose) {
             MR::hideJoint(MR::getJoint(hands[h], oldPose[h] + 1));
         }

@@ -151,6 +151,7 @@ bool invertCamera();
 bool leftHandedMotion();
 // Put Mario back at the default tabletop anchor, fully zoomed out.
 void recenterDiorama();
+void recenterDioramaAfterSpaceChange();
 // In a static diorama, turn the world around Mario so his current up is the
 // room's up, without resuming automatic following.
 void alignMarioDiorama();
@@ -186,6 +187,7 @@ bool passthroughOffDioramaGripActive();
 // is held. One hand drags; two hands resize and turn from their relative
 // positions. Controller wrist orientation is deliberately ignored.
 void updateTabletopGesture(uint32_t mask, const xm::Vec3 hands[2]);
+bool updateStarBitVacuum(int hand, float grip, bool pointerMenu);
 // Latest controller/hand pose in app space.  The game thread uses it to
 // place Mario's glove models in the room, and the renderer anchors the
 // optional compact HUD cards above the hands.
@@ -293,7 +295,7 @@ bool finishMotion(xm::Quat* deltaOrientation, xm::Vec3* deltaPosition);
 // `summary` gets the average motion of each kind of pixel.
 void motionDebugImage(GLuint motionTex, std::vector<unsigned char>* rgba, std::string* summary);
 // Maps a controller aim ray (stage space) to the Wii pointer (-1..1).
-bool pointerFromRay(xm::Vec3 origin, xm::Vec3 dir, float* x, float* y);
+bool pointerFromRay(xm::Vec3 origin, xm::Vec3 dir, float* x, float* y, xm::Vec3 aimUp = {0, 1, 0});
 // The controller's aim is not tracked: no laser until pointerFromRay again.
 void pointerLost();
 

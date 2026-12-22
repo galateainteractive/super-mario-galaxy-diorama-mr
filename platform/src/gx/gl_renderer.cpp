@@ -144,6 +144,7 @@ struct Item {
     u8 player;         // between the player markers (SpaceWarp stencil tag)
     u8 sky;            // a 3D draw between the sky markers (VR: drawn round the eye, at the far plane)
     u8 particle;       // a draw emitted by Galaxy's JPA particle system
+    u32 vacuumBit;     // RGB with kVacuumBitMarker set, or 0 for scene draws
     u32 flags;
     u32 firstWord;     // first vertex, as a word offset into the frame's vertex data
     u32 endWord;       // end of the last merged draw's vertices
@@ -225,6 +226,7 @@ struct Prepared {
     std::shared_ptr<const Frame> frame;
     u64 number = 0;
     std::vector<Item> items;
+    size_t vacuumStart = 0, vacuumEnd = 0;
     std::vector<ShaderUid> uids;
     std::vector<GLuint> cutProgs;  // cutaway variants of uids' programs, 0 until resolved
     std::vector<float> rows;    // vec4 matrix rows
@@ -260,6 +262,7 @@ struct Builder {
     bool inPlayer = false;  // between player markers
     bool inPointer = false; // between pointer markers: the pointer's 2D cursor
     bool inParticle = false; // between JPA particle-system markers
+    u32 inVacuumBit = 0;
     // The shader key of the last draw, reused while nothing it depends on
     // changed (hashing a key for each of ~40,000 draws was most of the
     // preparation time).
@@ -370,7 +373,8 @@ struct Renderer::Impl {
     void upload(Prepared& p, bool syncPrograms);
     void workerMain();
     void requestLatest();
-    void execute(EfbTarget& efb, const EyeView* eye, EfbTarget* hud, HudMode hudMode, Renderer& r);
+    void execute(EfbTarget& efb, const EyeView* eye, EfbTarget* hud, HudMode hudMode, Renderer& r,
+                 u32 vacuumColor = 0, const float* offsets = nullptr, int instances = 0);
     void doCopy(const Item& it, EfbTarget& src, Renderer& r, bool vr, bool tabletop);
     CopyTex& copyTex(u64 key, int w, int h);
     void evictCopies();
@@ -471,7 +475,7 @@ void Renderer::Impl::init() {
 // ---------------------------------------------------------------------------
 // Programs: disk cache of linked binaries + background compilation
 // ---------------------------------------------------------------------------
-static const u32 kCacheMagic = 0x32434750;  // "PGC2"
+static const u32 kCacheMagic = 0x34434750;  // "PGC4"
 
 void Renderer::Impl::loadShaderCache() {
     if (sShaderCachePath.empty()) {
@@ -1196,6 +1200,7 @@ void Builder::build(std::shared_ptr<const Frame> frame, Prepared& out) {
     inPlayer = false;
     inPointer = false;
     inParticle = false;
+    inVacuumBit = false;
     uidDirty = true;
     lastUidFlags = ~0u;
     drawStateDirty = true;
@@ -1283,6 +1288,11 @@ void Builder::build(std::shared_ptr<const Frame> frame, Prepared& out) {
                 inParticle = it.marker == MARK_PARTICLE_BEGIN;
                 drawStateDirty = true;  // no batch spans the diagnostic marker
             }
+            if ((it.marker & kVacuumBitMarker) || it.marker == MARK_VACUUM_BIT_END) {
+                inVacuumBit = it.marker == MARK_VACUUM_BIT_END ? 0 : it.marker;
+                uidDirty = true;
+                drawStateDirty = true;
+            }
             items.push_back(it);
             break;
         }
@@ -1354,6 +1364,7 @@ void Builder::build(std::shared_ptr<const Frame> frame, Prepared& out) {
             it.player = inPlayer;
             it.sky = inSky;
             it.particle = inParticle;
+            it.vacuumBit = inVacuumBit;
             it.prim = glPrim;
             // Viewport (native EFB coordinates, top-left origin).
             float sx = bitsToFloat(xfRegs[0x1A]), sy = bitsToFloat(xfRegs[0x1B]);
@@ -1373,10 +1384,11 @@ void Builder::build(std::shared_ptr<const Frame> frame, Prepared& out) {
             bool fullscreen = it.vp[0] <= 1.0f && it.vp[1] <= 1.0f && it.vp[2] >= (float)nativeW - 2.0f && it.vp[3] >= (float)nativeH - 2.0f;
             // The VR camera applies to the main 3D scene: perspective,
             // full-screen draws after the frame's camera.
-            it.useVr = perspective && fullscreen && !inHud && cam.valid;
+            it.useVr = inVacuumBit || (perspective && fullscreen && !inHud && cam.valid);
 
             if (uidDirty || flags != lastUidFlags || inHud != lastUidHud) {
                 ShaderUid uid = makeShaderUid(bp, xfRegs, flags, inHud);
+                uid.vacuumBit = inVacuumBit != 0;
                 // Screen texgens depend on each draw's matrices: such keys
                 // are never reused.
                 bool perDraw = false;
@@ -1384,7 +1396,7 @@ void Builder::build(std::shared_ptr<const Frame> frame, Prepared& out) {
                     u32 info = uid.texMtxInfo[i];
                     perDraw |= ((info >> 1) & 1) && ((info >> 4) & 7) == 0 && ((info >> 7) & 31) == 0;
                 }
-                if (it.useVr && perDraw) {
+                if (it.useVr && !inVacuumBit && perDraw) {
                     uid.screenTexGens = screenTexGens(f, it, first, uid);
                 }
                 it.uid = uidFor(uid);
@@ -1503,6 +1515,12 @@ void Builder::build(std::shared_ptr<const Frame> frame, Prepared& out) {
     out.frame = std::move(frame);
     out.number = f.number;
     std::swap(out.items, items);
+    out.vacuumStart = out.vacuumEnd = out.items.size();
+    for (size_t i = out.items.size(); i-- > 0;) {
+        if (!out.items[i].vacuumBit) continue;
+        if (out.vacuumEnd == out.items.size()) out.vacuumEnd = i + 1;
+        out.vacuumStart = i;
+    }
     std::swap(out.uids, uids);
     std::swap(out.rows, rows);
     std::swap(out.recs, recs);
@@ -1929,8 +1947,11 @@ void Renderer::Impl::doCopy(const Item& it, EfbTarget& src, Renderer& r, bool vr
     }
 }
 
-void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eye, EfbTarget* hud, HudMode hudMode, Renderer& r) {
+void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eye, EfbTarget* hud, HudMode hudMode, Renderer& r,
+                             u32 vacuumColor, const float* offsets, int instances) {
     const std::vector<Item>& items = cur->items;
+    const bool vacuumBitOnly = vacuumColor != 0;
+    if (vacuumBitOnly && cur->vacuumStart == cur->vacuumEnd) return;
     const std::vector<std::shared_ptr<TexImage>>& textures = cur->frame->textures;
     u32 nativeW = cur->nativeW, nativeH = cur->nativeH;
     u32 clearAR = cur->clearAR, clearGB = cur->clearGB, clearZ = cur->clearZ;
@@ -2005,16 +2026,16 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eye, EfbTarget* hud,
         glClearStencil(0);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
     };
-    clearTarget(efb, tabletop || skyOnly);
-    if (hudMode == HudMode::Target) {
-        clearTarget(*hud, true);
-    }
     bool inHudSection = false;
     // SpaceWarp: the player's draws tag the stencil buffer (see
     // EyeView::depthSnapshot); the stencil test itself always passes.
     bool tagPlayer = eye && eye->depthSnapshot;
-    snapshotTaken = false;
-    hudDraws = 0;
+    if (!vacuumBitOnly) {
+        clearTarget(efb, tabletop || skyOnly);
+        if (hudMode == HudMode::Target) clearTarget(*hud, true);
+        snapshotTaken = false;
+        hudDraws = 0;
+    }
     if (tagPlayer) {
         glEnable(GL_STENCIL_TEST);
         glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
@@ -2147,7 +2168,11 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eye, EfbTarget* hud,
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, recVbo);
 
     int stopAfter = gDebugStopAfterDraws;
-    for (const Item& it : items) {
+    const size_t firstItem = vacuumBitOnly ? this->cur->vacuumStart : 0;
+    const size_t endItem = vacuumBitOnly ? this->cur->vacuumEnd : items.size();
+    for (size_t i = firstItem; i < endItem; ++i) {
+        const Item& it = items[i];
+        if (it.vacuumBit != vacuumColor) continue;
         // The small sky-colour pass needs no markers, copies, HUD or scene
         // geometry. It remains cheap even in draw-heavy worlds.
         if (skyOnly && (it.type != IT_DRAW || !it.sky)) continue;
@@ -2231,8 +2256,8 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eye, EfbTarget* hud,
             setScissor(true, sx, t.height - sb, sr - sx > 0 ? sr - sx : 0, sb - st > 0 ? sb - st : 0);
         }
 
-        if (toHudTarget) {
-            hudDraws++;
+        if (toHudTarget || vacuumBitOnly) {
+            if (toHudTarget) hudDraws++;
             // The HUD target keeps premultiplied coverage in alpha for the
             // compositor: opaque draws write 1, blended ones accumulate.
             setColorMask((it.colorMask & 1) ? 15 : 0);
@@ -2272,6 +2297,9 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eye, EfbTarget* hud,
             glUseProgram(prog);
             lastProgram = prog;
             ordinalLoc = firstOrdinalLoc(prog);
+            if (vacuumBitOnly) {
+                glUniform3fv(glGetUniformLocation(prog, "uVacuumOffsets[0]"), instances, offsets);
+            }
         }
         glUniform1ui(ordinalLoc, it.firstOrdinal);
         for (int u = 0; u < 8; u++) {
@@ -2283,7 +2311,12 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eye, EfbTarget* hud,
                 auto cit = findCopy((tr & 0x00FFFFFF) << 5, (tr & 0x40000000u) != 0);
                 bindTexture(u, cit != copies.end() ? cit->second.tex : 0, sampler(it.texMode0[u], it.texMode1[u], 1));
             } else if (tr < textures.size()) {
-                bindTexture(u, textures[tr]->glTex, sampler(it.texMode0[u], it.texMode1[u], textures[tr]->levels));
+                u32 lod = it.texMode1[u];
+                if (vacuumBitOnly && (lod & 0xFF00u) > 0x1000u) {
+                    // Preserve the original texture detail on the tiny model.
+                    lod = (lod & 0xFFFF0000u) | 0x1000u;
+                }
+                bindTexture(u, textures[tr]->glTex, sampler(it.texMode0[u], lod, textures[tr]->levels));
             }
         }
 
@@ -2294,8 +2327,14 @@ void Renderer::Impl::execute(EfbTarget& efb, const EyeView* eye, EfbTarget* hud,
             lastVao = v;
         }
         glBindVertexBuffer(0, vbo, (GLintptr)it.firstWord * 4, (GLsizei)(vtxWords(it.flags) * 4));
-        glDrawElements(it.prim, (GLsizei)it.idxCount, GL_UNSIGNED_INT, (const void*)((uintptr_t)it.idxOffset * 4));
+        const void* offset = (const void*)((uintptr_t)it.idxOffset * 4);
+        if (vacuumBitOnly) {
+            glDrawElementsInstanced(it.prim, (GLsizei)it.idxCount, GL_UNSIGNED_INT, offset, instances);
+        } else {
+            glDrawElements(it.prim, (GLsizei)it.idxCount, GL_UNSIGNED_INT, offset);
+        }
     }
+    if (vacuumBitOnly) return;  // the glass still needs the same depth buffer
     glBindVertexArray(0);
     glDisable(GL_SCISSOR_TEST);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
@@ -2487,6 +2526,10 @@ void Renderer::render(EfbTarget& efb, const EyeView* eye, EfbTarget* hud, HudMod
         return;
     }
     sImpl->execute(efb, eye, hud, hudMode, *this);
+}
+
+void Renderer::renderVacuumBits(EfbTarget& target, const EyeView& eye, uint32_t rgb, const float* offsets, int count) {
+    if (hasFrame()) sImpl->execute(target, &eye, nullptr, HudMode::Skip, *this, kVacuumBitMarker | rgb, offsets, count);
 }
 
 bool Renderer::snapshotTaken() const { return sImpl && sImpl->snapshotTaken; }

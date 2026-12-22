@@ -29,6 +29,8 @@ The pause menu opens the VR settings panel in front of the current headset
 position. Its Diorama MR additions include:
 
 - **Recenter diorama** puts Mario in front of the player at the widest zoom.
+  Holding the Meta button does the same in Static Diorama and preserves the
+  selected zoom in the moving Diorama mode.
 - **Static diorama** is enabled by default and stops automatic world
   translation and gravity rotation. In this mode two grips can rotate the
   miniature freely around Mario. The model does not correct itself when Mario
@@ -48,6 +50,13 @@ position. Its Diorama MR additions include:
   to cards above the hands. Dialogue, character text and menus continue to use
   the full panel so text is not cropped. Both options are enabled by default
   and can be changed independently on the **Game** tab.
+- **Star Bit Vacuum** is an optional accessory, disabled by default in the
+  **Game** tab. With it enabled, grab the collector at your hip using your
+  pointing hand, aim to collect bits and use that hand's trigger to shoot.
+  Release the grip to holster it. Its glass reservoir holds up to 18 visible
+  Star Bits, reflecting their collected colors and removing one when fired.
+  The display limit does not limit the game's Star Bit balance. Shaking the
+  held collector moves the bits and produces directional glass taps.
 - **Sky background** softly restores the level's rendered sky behind the
   miniature. It is optional and off by default because it replaces part of the
   real-room look and costs an additional small sky pass per eye.

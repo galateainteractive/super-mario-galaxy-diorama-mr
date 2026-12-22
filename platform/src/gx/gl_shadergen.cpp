@@ -7,6 +7,7 @@
 
 #include "gpu.h"
 #include "gx_record.h"
+#include "port/port.h"
 
 namespace gpu {
 
@@ -111,6 +112,7 @@ std::string genVertexShader(const ShaderUid& u) {
     o.w("uniform uint u_firstOrdinal;\n");
     o.w("flat out uint v_pix;\n");
     o.w("out vec4 v_clr0;\nout vec4 v_clr1;\n");
+    if (u.vacuumBit) o.w("uniform vec3 uVacuumOffsets[%d];\n", (int)PORT_VR_VACUUM_CAPACITY);
     for (uint32_t i = 0; i < u.numTexGens; i++) o.w("out vec3 v_tex%u;\n", i);
     o.w("out float v_viewz;\nout float v_gxz;\n");
     if (u.cutaway) o.w("out vec3 v_eye;\n");
@@ -180,6 +182,7 @@ std::string genVertexShader(const ShaderUid& u) {
     o.w("    clipPos.z = clipPos.w * 0.99999;\n");
     if (u.cutaway) o.w("    v_eye = vec3(0.0, 0.0, 1.0e6);  // never cut\n");
     o.w("  } else if (vrDraw) {\n");
+    if (u.vacuumBit) o.w("    v4.xyz += uVacuumOffsets[gl_InstanceID];\n");
     o.w("    vec4 e = vec4(dot(vrView[0], v4), dot(vrView[1], v4), dot(vrView[2], v4), 1.0);\n");
     o.w("    clipPos = vec4(dot(vrProj[0], e), dot(vrProj[1], e), dot(vrProj[2], e), dot(vrProj[3], e));\n");
     if (u.cutaway) o.w("    v_eye = e.xyz;\n");
@@ -677,6 +680,9 @@ std::string genFragmentShader(const ShaderUid& u) {
     // Without an EFB alpha channel the blend still uses this alpha; the
     // renderer masks alpha writes instead.
     o.w("  o_color = clamp(outc, 0.0, 1.0);\n");
+    if (u.vacuumBit) {
+        o.w("  o_color.rgb = mix(o_color.rgb / 12.92, pow((o_color.rgb + 0.055) / 1.055, vec3(2.4)), step(0.04045, o_color.rgb));\n");
+    }
     // Debug views (PETARI_GLVIS=uv|tex): texture coordinates / raw texture 0.
     const char* vis = debugEnv("PETARI_GLVIS");
     if (vis && u.numTexGens > 0) {

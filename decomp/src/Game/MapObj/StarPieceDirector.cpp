@@ -5,6 +5,26 @@
 #include "Game/Scene/SceneObjHolder.hpp"
 #include "Game/Screen/StarPointerDirector.hpp"
 #include "Game/Util.hpp"
+#ifdef TARGET_PC
+#include "port/port.h"
+#include "Game/Player/ModelHolder.hpp"
+#include "Game/Scene/SceneFunction.hpp"
+#include "Game/Util/LightUtil.hpp"
+#include "Game/Util/ModelUtil.hpp"
+#include <JSystem/J3DGraphAnimator/J3DModel.hpp>
+#include <JSystem/J3DGraphBase/J3DDrawBuffer.hpp>
+#include <JSystem/J3DGraphBase/J3DSys.hpp>
+#endif
+
+#ifdef TARGET_PC
+class VacuumBitModel : public ModelHolder {
+public:
+    VacuumBitModel() : ModelHolder("StarPiece", true), opaque(8), translucent(8) {}
+
+    J3DDrawBuffer opaque;
+    J3DDrawBuffer translucent;
+};
+#endif
 
 void StarPieceDirector_FORCE_MATCH_SDATA2() {
     (void)0.0f;
@@ -40,6 +60,21 @@ void MR::createStarPiece() {
         getStarPieceDirector()->registerActor(starPiece);
         registerDemoSimpleCastAll(starPiece);
     }
+#ifdef TARGET_PC
+    StarPieceDirector* director = getStarPieceDirector();
+    director->mVacuumBitModel = new VacuumBitModel();
+    initDLMakerMatColor0(director->mVacuumBitModel, "StarPiece1_v", &director->mVacuumBitColor);
+    newDifferedDLBuffer(director->mVacuumBitModel);
+    startBtk(director->mVacuumBitModel, "Gift");
+    setBtkFrameAndStop(director->mVacuumBitModel, 5.0f);
+    J3DModelData* data = getJ3DModel(director->mVacuumBitModel)->getModelData();
+    float radius = 0.0f;
+    for (u16 i = 0; i < data->getShapeNum(); ++i) {
+        const float shapeRadius = data->getShapeNodePointer(i)->mRadius;
+        if (shapeRadius > radius) radius = shapeRadius;
+    }
+    port_vr_vacuum_model_radius(radius);
+#endif
 }
 
 StarPiece* MR::getDeadStarPiece() {
@@ -90,6 +125,47 @@ StarPieceDirector::StarPieceDirector(const char* pName)
 
     initCSDelay();
 }
+
+#ifdef TARGET_PC
+void StarPieceDirector::drawVacuumBit() {
+    u32 colors[PORT_VR_VACUUM_CAPACITY];
+    const int colorCount = port_vr_vacuum_colors(colors, ARRAY_SIZE(colors));
+    if (!mVacuumBitModel || colorCount == 0) return;
+
+    J3DModel* model = MR::getJ3DModel(mVacuumBitModel);
+    // Keep the game's model scale in the recorded texture matrices.
+    // Only the stereo compositor shrinks the finished geometry.
+    Mtx savedView, local;
+    PSMTXCopy(j3dSys.getViewMtx(), savedView);
+    PSMTXIdentity(j3dSys.getViewMtx());
+    PSMTXIdentity(local);
+    mVacuumBitModel->updateMtx(local);
+
+    J3DTexture* savedTexture = j3dSys.getTexture();
+    J3DDrawBuffer* savedOpaque = j3dSys.getDrawBuffer(0);
+    J3DDrawBuffer* savedTranslucent = j3dSys.getDrawBuffer(1);
+    j3dSys.mDrawBuffer[0] = &mVacuumBitModel->opaque;
+    j3dSys.mDrawBuffer[1] = &mVacuumBitModel->translucent;
+    MR::loadLight(MR::LightType_Planet);
+    for (int c = 0; c < colorCount; ++c) {
+        const u32 rgb = colors[c];
+        mVacuumBitColor = GXColor{u8(rgb >> 16), u8(rgb >> 8), u8(rgb), 255};
+        MR::updateMaterial(mVacuumBitModel);
+        mVacuumBitModel->opaque.frameInit();
+        mVacuumBitModel->translucent.frameInit();
+        model->entry();
+        port_gx_vacuum_bit(rgb);
+        mVacuumBitModel->opaque.draw();
+        mVacuumBitModel->translucent.draw();
+        port_gx_vacuum_bit(-1);
+    }
+    j3dSys.mDrawBuffer[0] = savedOpaque;
+    j3dSys.mDrawBuffer[1] = savedTranslucent;
+    j3dSys.setTexture(savedTexture);
+    PSMTXCopy(savedView, j3dSys.getViewMtx());
+    MR::loadLightPlayer();
+}
+#endif
 
 void StarPieceDirector::declare(const NameObj* pNameObj, s32 num) {
     if (num > 0) {
@@ -453,6 +529,12 @@ bool StarPieceShooter::shoot() {
     // seen from there.
     f32 vrOrigin[3], vrDir[3];
     bool vrShot = _A0 == WPAD_CHAN0 && port_vr_pointer_ray(vrOrigin, vrDir);
+    f32 muzzle[3];
+    if (vrShot && port_vr_star_bit_intake(muzzle, nullptr)) {
+        // Suction and the laser both start at the mouth of the held vacuum.
+        posCameraShoot.set(muzzle[0], muzzle[1], muzzle[2]);
+    }
+    const s32 previousCount = vrShot ? MR::getStarPieceNum() : 0;
     TVec3f shootFrom(vrShot ? posCameraShoot : MR::getCamPos());
 #else
     TVec3f shootFrom(MR::getCamPos());
@@ -478,6 +560,12 @@ bool StarPieceShooter::shoot() {
     }
 #ifdef TARGET_PC
     deadStarPiece->mThrownFromVr = vrShot;
+    unsigned char color[3];
+    if (vrShot && MR::getStarPieceNum() < previousCount && port_vr_star_bit_spent(color)) {
+        deadStarPiece->mColor.r = color[0];
+        deadStarPiece->mColor.g = color[1];
+        deadStarPiece->mColor.b = color[2];
+    }
 #endif
 
     return true;

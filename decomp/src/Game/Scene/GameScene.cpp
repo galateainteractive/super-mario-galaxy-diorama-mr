@@ -888,6 +888,11 @@ void GameScene::draw3D() const {
     MR::loadLightPlayer();
     CategoryList::execute(MR::DrawType_0x24);
     CategoryList::execute(MR::DrawType_0x3B);
+#ifdef TARGET_PC
+    if (MR::isExistSceneObj(SceneObj_StarPieceDirector)) {
+        MR::getStarPieceDirector()->drawVacuumBit();
+    }
+#endif
     MR::clearZBuffer();
 }
 

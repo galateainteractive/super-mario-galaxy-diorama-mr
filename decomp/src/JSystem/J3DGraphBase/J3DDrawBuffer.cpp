@@ -4,7 +4,16 @@
 #include "JSystem/J3DGraphBase/J3DTexture.hpp"
 #include "JSystem/JKernel/JKRHeap.hpp"
 
+#ifdef TARGET_PC
+J3DDrawBuffer::~J3DDrawBuffer() {
+    delete[] mpBuffer;
+}
+#endif
+
 void J3DDrawBuffer::initialize() {
+#ifdef TARGET_PC
+    mpBuffer = nullptr;
+#endif
     mDrawMode = J3DDrawBufDrawMode_Head;
     mSortMode = J3DDrawBufSortMode_Mat;
     mZNear = 1.0f;

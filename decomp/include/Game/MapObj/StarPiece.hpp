@@ -140,5 +140,6 @@ public:
     // Shot from the VR pointing controller (StarPieceShooter::shoot), not
     // from beside the game camera.
     bool mThrownFromVr;
+    bool mVacuumPull = false;
 #endif
 };

@@ -1,4 +1,7 @@
 #include "Game/MapObj/StarPiece.hpp"
+#ifdef TARGET_PC
+#include "port/port.h"
+#endif
 #include "Game/LiveActor/HitSensor.hpp"
 #include "Game/LiveActor/Nerve.hpp"
 #include "Game/Map/HitInfo.hpp"
@@ -519,6 +522,26 @@ void StarPiece::exeToTarget() {
     tryCalcGravity();
     mRotation.y += 15.0f;
     MR::repeatDegree(&mRotation.y);
+
+#ifdef TARGET_PC
+    if (mVacuumPull) {
+        TVec3f intake;
+        f32 arrivalRadius;
+        if (port_vr_star_bit_intake(&intake.x, &arrivalRadius)) {
+            const TVec3f delta = intake - mPosition;
+            if (delta.squared() <= arrivalRadius * arrivalRadius) {
+                touchPlayer();
+            } else {
+                // Ease into the pull, then accelerate toward the moving intake.
+                const f32 approach = MR::calcNerveRate(this, 30);
+                mVelocity = delta * (0.045f + 0.095f * approach);
+                changeScale(mScale.x * 0.985f);
+            }
+            return;
+        }
+        mVacuumPull = false;
+    }
+#endif
 
     if (!mFlags.isGoToPlayer) {
         mScale += (TVec3f(0.5f, 0.5f, 0.5f) - mScale) * 0.05f;
@@ -1094,11 +1117,18 @@ void StarPiece::tryGotJudge() {
     }
 
     if (mGettableDelayCounter < 0) {
+#ifdef TARGET_PC
+        const int collectionMode = port_vr_star_bit_collection_mode();
+        if (collectionMode == 1) return;
+#endif
         bool isPointing = MR::isStarPointerPointing1Por2P(this, "\x8e\xe3", false, false);
         MR::getStarPointerLastPointedPort(this);
 
         if (isPointing == true) {
             goToPlayer(TVec3f(_8C));
+#ifdef TARGET_PC
+            mVacuumPull = collectionMode == 2;
+#endif
         }
     }
 }
@@ -1260,7 +1290,17 @@ bool StarPiece::isIgnoreTriOnThrow(const Triangle* pTriangle) {
 }
 
 bool StarPiece::touchPlayer() {
+#ifdef TARGET_PC
+    const bool vacuumCollected = mVacuumPull;
+    const s32 previousCount = vacuumCollected ? MR::getStarPieceNum() : 0;
+    mVacuumPull = false;
+#endif
     if (MR::gotByPlayer()) {
+#ifdef TARGET_PC
+        if (vacuumCollected && MR::getStarPieceNum() > previousCount) {
+            port_vr_star_bit_stored(mColor.r, mColor.g, mColor.b);
+        }
+#endif
         if (200.0f < calcDistToCamera()) {
             if (isEffectLight()) {
                 MR::emitEffect(this, "StarPieceGetS");

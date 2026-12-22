@@ -1172,6 +1172,10 @@ extern "C" void port_gx_marker(uint32_t kind) {
     }
 }
 
+extern "C" void port_gx_vacuum_bit(int rgb) {
+    port_gx_marker(rgb < 0 ? gpu::MARK_VACUUM_BIT_END : gpu::kVacuumBitMarker | uint32_t(rgb));
+}
+
 // The main 3D camera of the frame (see CMD_CAMERA).
 extern "C" void port_gx_camera(const float* camera) {
     __PortGXFifoFlush();

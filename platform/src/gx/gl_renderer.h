@@ -114,6 +114,8 @@ public:
     // draws after the frame's camera use the VR camera (or, with
     // eye->flatStereo, the game's camera shifted for a stereo pair).
     void render(EfbTarget& efb, const EyeView* eye, EfbTarget* hud, HudMode hudMode = HudMode::Inline);
+    // Draw the captured Star Bit into the vacuum's existing color and depth.
+    void renderVacuumBits(EfbTarget& target, const EyeView& eye, uint32_t rgb, const float* offsets, int count);
     // Whether the last render() reached the scene depth marker and filled
     // eye->depthSnapshot.
     bool snapshotTaken() const;

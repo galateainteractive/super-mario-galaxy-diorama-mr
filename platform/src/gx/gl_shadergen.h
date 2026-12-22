@@ -37,6 +37,7 @@ struct ShaderUid {
     uint32_t zTex;        // BP 0xF5: Z texture type (bits 0-1) and op (bits 2-3)
     uint32_t cutaway;     // VR cutaway variant (see gpu::EyeView); has a discard
     uint32_t screenTexGens;  // bit n: texgen n maps positions to their screen position (VR: the eye's)
+    uint32_t vacuumBit;   // sRGB material output composited directly into the eye
 
     bool operator==(const ShaderUid& o) const { return memcmp(this, &o, sizeof(*this)) == 0; }
 };

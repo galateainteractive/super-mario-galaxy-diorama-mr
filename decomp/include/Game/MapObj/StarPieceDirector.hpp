@@ -2,8 +2,12 @@
 
 #include "Game/LiveActor/LiveActor.hpp"
 #include "Game/LiveActor/LiveActorGroup.hpp"
+#ifdef TARGET_PC
+#include <JSystem/J3DGraphBase/J3DStruct.hpp>
+#endif
 
 class HitSensor;
+class VacuumBitModel;
 class StarPiece;
 class StarPieceDirector;
 class StarPieceHostInfo;
@@ -74,6 +78,11 @@ public:
 
     /* 0x95C */ s32 mSoundIndex;
     /* 0x960 */ bool mQueueNewGetSound;
+#ifdef TARGET_PC
+    void drawVacuumBit();
+    VacuumBitModel* mVacuumBitModel = nullptr;
+    J3DGXColor mVacuumBitColor{GXColor{0, 0, 0, 255}};
+#endif
 };
 
 class StarPieceShooter : public LiveActor {
