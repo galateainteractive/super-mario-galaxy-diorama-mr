@@ -73,12 +73,15 @@ position. Its Diorama MR additions include:
   left hand, swaps the B/Z trigger roles and uses X to confirm pointer menus.
 
 Rendering uses dynamic resolution. **Lowest resolution** is the quality floor;
-the renderer raises resolution again when GPU time permits. Water-heavy worlds
-may need a lower floor than ordinary planets. A clean installation starts at
-`0.70`. If a galaxy with a large ocean still feels uneven, open the **Picture**
-tab and try `0.65`, or `0.50` when maximum smoothness matters more than image
-sharpness. The value is only a floor, so lighter scenes can still render above
-it. Further optimization of water-heavy stages is planned.
+the renderer raises resolution again when GPU time permits. Some galaxies,
+particularly those with large oceans, many objects or complex effects, can
+run at lower frame rates. Comfort and sensitivity to reduced smoothness vary
+between players. A clean installation starts at `0.70`. If a demanding area
+feels uneven, open the **Picture** tab and try `0.65`, or `0.50` when smoothness
+matters more than image sharpness. Lighter scenes can still render above this
+floor. You can also turn **Passthrough** off temporarily to reduce GPU load.
+Static Diorama, grab controls, rotation and zoom remain available with the
+game's background. Further optimization of demanding stages is planned.
 
 ## Installing beside standalone GalaxyQuest
 

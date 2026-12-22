@@ -160,14 +160,16 @@ Super Resolution (plus optional AMD FidelityFX CAS sharpening) keeps the
 picture crisp. The HUD, menus and texts are separate layers, sharp at any
 resolution.
 
-Some galaxies with large oceans are currently heavier than the rest of the
-game. The renderer lowers its resolution automatically when the GPU is busy,
-but if an ocean stage still feels uneven, open the Diorama MR menu with X or
-Menu, select the **Picture** tab and lower **Lowest resolution** from its
-default `0.70`. `0.65` is a good first step; `0.50` gives the GPU substantially
-more room at the cost of a softer world image. This setting is only the
-dynamic quality floor: the resolution still rises again whenever the scene
-has enough GPU time. Further optimization of water-heavy stages is planned.
+Some galaxies are more demanding, especially those with large oceans, many
+objects or complex effects on screen. Frame rates may drop in these areas,
+and how noticeable this feels varies from player to player. If the reduced
+smoothness bothers you, open the Diorama MR menu with X or Menu and try
+lowering **Picture > Lowest resolution** from its default `0.70` to `0.65`.
+Going down to `0.50` gives the GPU substantially more room at the cost of a
+softer image. Resolution automatically rises again when GPU time permits.
+You can also temporarily turn **Passthrough** off to reduce the rendering
+load while continuing to enjoy Static Diorama, including its grab, rotation
+and zoom controls. Further optimization of demanding stages is planned.
 
 **Everything else is the original game.** Levels, physics, enemies, music,
 story and saves all come from the game's own code and your own game files.
@@ -549,9 +551,10 @@ of them). Known gaps:
 - The HOME menu is not implemented; the Meta button takes its place.
 - The sun's lens flare doesn't show (it reads the picture back, which the
   port's renderer can't).
-- Galaxies with large oceans can be more demanding than ordinary planets.
-  Dynamic resolution helps, and **Picture > Lowest resolution** can be lowered
-  manually for smoother play while water-stage optimization continues.
+- Galaxies with large oceans, many objects or complex effects can run at
+  lower frame rates. Lower **Picture > Lowest resolution** or temporarily
+  disable **Passthrough** if the reduced smoothness bothers you. Static
+  Diorama and its manipulation controls remain available.
 - The Japanese and Korean discs (which would run in their own language)
   have not been tested.
 

@@ -280,6 +280,10 @@ has no effect as things are (the 3D depth while the 3D is off) is dimmed.
   its render resolution when the GPU is busy; "Now" shows the resolution it
   renders at. 1.00 is Meta's standard eye size. Higher stays sharper, but
   when the GPU cannot keep up frames come late and the view stutters.
+  Complex galaxies, especially those with large oceans or many objects and
+  effects, may benefit from lowering this value to 0.65 or 0.50. If reduced
+  smoothness bothers you, temporarily disabling **Passthrough** can also
+  help. Static Diorama and its grab, rotation and zoom controls still work.
   On the giant screen the same happens to the screen's picture: it is
   drawn at its full size (2048x1152) while the GPU keeps up, and smaller
   when it does not (passthrough and the stereoscopic 3D both take GPU
