@@ -18,13 +18,13 @@ controllers are mapped onto them like this. The mapping lives in
 | Left grip | C | Put the camera behind Mario |
 | Menu (left) | + | Pause menu (one press) |
 | X | − | Pause menu (one press) |
-| Right stick left / right | D-pad left / right | In the diorama: turn it a step (45°, see *Snap turn angle*) round Mario, behind a short blink, or steadily with *Smooth turning* on. On the giant screen: turn the game camera around Mario in steps, or steadily with *Smooth turning* on, where the level allows it. Pushing the stick right turns the view to the right; with *Invert camera* off (see the VR settings) it moves the camera to the right instead, as the Wii's D-pad did |
-| Right stick up, or click | D-pad up | First-person look (shown on the virtual screen); page up in lists |
-| Right stick down | D-pad down | Page down in lists |
+| Right stick left / right | D-pad left / right | In the diorama: turn it a step (45°, see *Snap turn angle*) round Mario, behind a short blink, or steadily with *Smooth camera turning* on. On the giant screen: turn the game camera around Mario in steps, or steadily with *Smooth camera turning* on, where the level allows it. Pushing the stick right turns the view to the right; with *Invert camera* off (see the VR settings) it moves the camera to the right instead, as the Wii's D-pad did |
+| Right stick up, or click | D-pad up | First-person look (shown on the virtual screen); page up in lists. With *Vertical camera orbit* enabled during moving VR gameplay, up tilts the view and clicking still opens first-person look |
+| Right stick down | D-pad down | Page down in lists; tilt the view during moving VR gameplay with *Vertical camera orbit* enabled |
 
 Rumble is played on both controllers' haptics.
 
-The Motion settings' **Left-handed controls** option (off by default) moves
+The Game settings' **Left-handed controls** option (off by default) moves
 Wii Remote pointing, tilt and shake to the left hand, swaps the triggers
 (left shoots star bits; right crouches/ground-pounds), and uses X to confirm
 pointer menus and the Diorama setup/settings panels. A remains jump and talk
@@ -229,27 +229,40 @@ has no effect as things are (the 3D depth while the 3D is off) is dimmed.
   the new Mario. The **Recenter diorama** action still returns to the saved
   distance and widest zoom.
 
-**Motion**
+**Camera**
 
+- **Invert camera** (on by default): pushing the right stick to the right
+  turns the view to the right, in the diorama and on the giant screen (the
+  camera itself goes round Mario to the left). Off, the stick moves the
+  camera the way you push it, as the Wii's D-pad did. It only swaps the
+  camera's horizontal turns; the D-pad still turns pages the usual way.
+- **Vertical camera orbit** (off by default) uses the right stick up and down
+  to orbit the camera in moving immersive VR gameplay. Click the stick for
+  first-person look.
+- **Smooth camera turning** (off by default) makes the right stick turn the
+  view steadily for as long as you hold it. This applies to horizontal turns
+  and, when vertical camera orbit is enabled, vertical turns as well. With
+  smooth turning off, the stick turns in steps. On the virtual screen, the
+  game camera can turn smoothly where the level allows it.
+- **Turn speed** controls the maximum smooth turning speed, from 30 to 240
+  degrees a second (60 by default).
+- **Snap turn angle** sets the step of a flick of the right stick in the
+  diorama while smooth turning is off, from 15 to 90 degrees (45 by default).
+  GalaxyQuest VR uses 45-degree steps.
+- **Auto camera fading** (off by default) enables comfort blinks on automatic
+  camera cuts in GalaxyQuest VR.
+- **Mission intro fade** (off by default) restores the brief dark transition
+  during immersive mission arrivals. It can be enabled independently of
+  automatic camera fading. Enable it to conceal brief transition imagery.
 - **Fixed view on gravity change** (on by default) keeps the viewing angle
   stable in GalaxyQuest VR while Bee Mario climbs a honeycomb wall or while
   Mario crosses abrupt gravity changes in the marked rooms in Good Egg,
   Battlerock and Dreadnought. The camera continues to follow Mario's position.
-- **Spatial game audio** (on by default) uses the headset as the listener, so
-  Mario, enemies and world sounds come from their displayed positions. A quiet
-  volume floor keeps distant Mario and gameplay sounds audible.
-- **Left-handed controls** (off by default) moves Wii Remote pointing, tilt
-  and remote shake to the left hand, swaps the triggers (left shoots star
-  bits; right crouches/ground-pounds), and uses X instead of A to confirm
-  pointer menus and the Diorama setup/settings panels. A remains jump and talk
-  in gameplay; X keeps its pause function outside menus.
 - **Follow smoothing** and **Turn smoothing**: how gently the world follows
   Mario and turns with his gravity (the seconds it takes to close half the
   gap; more is gentler), 0.12 s and 0.35 s by default.
 - **Turn vignette**: how much the edges of the view darken while the world
   turns, from 0 (not at all) to 1 (the default).
-- **See through scenery** (on by default): scenery that hides Mario from
-  you fades away between you and him.
 - **Turn with the camera** (off by default): the world turns with the game
   camera as it swings round Mario, as early versions did; off, the world
   keeps its facing and the right stick turns it in steps.
@@ -306,6 +319,8 @@ has no effect as things are (the 3D depth while the 3D is off) is dimmed.
 - **High clocks** (on by default) asks the headset for high CPU and GPU
   clock levels; off, the system runs them slower to save battery, and more
   frames come late. It takes effect the next time the app starts.
+- **See through scenery** (on by default): scenery that hides Mario from
+  you fades away between you and him.
 
 **Game**
 
@@ -315,30 +330,21 @@ has no effect as things are (the 3D depth while the 3D is off) is dimmed.
   Up to 18 visible bits accumulate inside the glass, move with the collector
   and produce directional glass taps when they collide. Each shot removes
   one visible bit and matches its color.
+- **Left-handed controls** (off by default) moves Wii Remote pointing, tilt
+  and remote shake to the left hand, swaps the triggers (left shoots star
+  bits; right crouches/ground-pounds), and uses X instead of A to confirm
+  pointer menus and the Diorama setup/settings panels. A remains jump and talk
+  in gameplay; X keeps its pause function outside menus.
+- **Spatial game audio** (on by default) uses the headset as the listener, so
+  Mario, enemies and world sounds come from their displayed positions. A quiet
+  volume floor keeps distant Mario and gameplay sounds audible.
+- **Live world during dialogue** (off by default) experimentally keeps enemies
+  and scenery moving during immersive conversations.
 - **Language**: the language of the game's texts, among those your disc
   has: English, French, German, Spanish and Italian on the European disc,
   English, French and Spanish on the American one. English by default. The
   game reads it when it starts, so a change shows the next time you start
   the app (the panel says so until then).
-- **Invert camera** (on by default): pushing the right stick to the right
-  turns the view to the right, in the diorama and on the giant screen (the
-  camera itself goes round Mario to the left). Off, the stick moves the
-  camera the way you push it, as the Wii's D-pad did. It only swaps the
-  camera's turns: the D-pad's left and right still turn pages the usual
-  way.
-- **Smooth turning** (off by default): the right stick turns the view
-  steadily for as long as you hold it, faster the further you push it,
-  instead of in steps. In the diorama the world turns round Mario with no
-  blink; the *Turn vignette* (Diorama tab) darkens the edges of the view
-  while it turns. On the giant screen, 3D or not, the game camera turns
-  round Mario where the level lets it turn at all: smoothly in open areas,
-  and where the camera only has set angles (round towers, some bosses), a
-  step each time the stick has turned as far. The D-pad's left and right
-  still turn pages and menus.
-- **Turn speed**: how fast smooth turning goes with the stick pushed all
-  the way, 30 to 240 degrees a second (60 by default).
-- **Snap turn angle**: the step of a flick of the right stick in the
-  diorama while smooth turning is off, 15 to 90 degrees (45 by default).
 - **Spin shake strength**: how fast to shake either controller to spin,
   20% to 160% in steps of 10%. Lower values need a gentler shake. The
   default, 100%, keeps the original 2.5 m/s threshold. Drag the slider or
@@ -351,7 +357,8 @@ has no effect as things are (the 3D depth while the 3D is off) is dimmed.
   switching to the virtual screen. It works with both Static Diorama on and
   off. The file select, observatory dome selector, first-person camera and
   pre-rendered movies remain on the virtual screen. Dialogue, HUD and the
-  game's scripted actions keep their normal behavior.
+  game's scripted actions keep their normal behavior. The optional Live world
+  during dialogue setting controls ordinary immersive NPC conversation pauses.
 - **Mario gloves** (on by default): places the game's own glove models over
   the tracked controller or hand poses at a fixed physical size.
 - **Hand HUD** (on by default): shows compact life, star-bit and contextual
@@ -409,6 +416,14 @@ skip_hold = 1
 # Keep real-time scripted scenes and galaxy arrival cameras in the diorama;
 # menus and pre-rendered movies remain on the virtual screen (default: on).
 immersive_cutscenes = 1
+# Comfort blink on automatic camera cuts in GalaxyQuest VR (0 = off).
+automatic_camera_fade = 0
+# Dark visual transition during immersive mission arrivals (0 = off).
+mission_intro_fade = 0
+# Right-stick up/down orbits the moving immersive camera (0 = off).
+vertical_camera_orbit = 0
+# Experimental: allow enemies and scenery to move during NPC conversations.
+live_dialogue = 0
 # 1: pushing the right stick right turns the view to the right (the camera
 # goes round Mario to the left); 0: the stick moves the camera the way it is
 # pushed, as the Wii's D-pad did

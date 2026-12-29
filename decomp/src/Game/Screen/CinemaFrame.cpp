@@ -5,6 +5,11 @@
 #include "Game/Util/MathUtil.hpp"
 #include "Game/Util/ObjUtil.hpp"
 #include <JSystem/J3DGraphAnimator/J3DAnimation.hpp>
+#ifdef TARGET_PC
+#include "Game/Scene/GameSceneFunction.hpp"
+#include "Game/Util/SceneUtil.hpp"
+#include "port/port.h"
+#endif
 
 namespace NrvCinemaFrame {
     NEW_NERVE(CinemaFrameNrvScreen, CinemaFrame, Screen);
@@ -39,16 +44,19 @@ void CinemaFrame::appear() {
 // left out; the frame's black (closing to it and opening from it, around the
 // fly-in) darkens the whole view instead, like the game's fades.  On the
 // virtual screen the bars are left out too; the frame shows only while it
-// closes to black or opens from it.
+// closes to black or opens from it. During immersive mission arrivals only,
+// the visual overlay can be omitted while the original sequence advances.
 void CinemaFrame::draw() const {
     f32 black = getBlackRate();
-    if (port_vr_diorama()) {
-        if (black > 0.0f) {
-            port_vr_wipe(0, black, 0x000000);
-        }
+    if (black <= 0.0f) {
         return;
     }
-    if (black <= 0.0f) {
+    if (port_vr_diorama()) {
+        if (!port_vr_mission_intro_fade() && port_vr_immersive_cutscenes() && MR::isEqualSceneName("Game") &&
+            (GameSceneFunction::isExecScenarioOpeningCamera() || GameSceneFunction::isExecScenarioStarter())) {
+            return;
+        }
+        port_vr_wipe(0, black, 0x000000);
         return;
     }
     LayoutActor::draw();

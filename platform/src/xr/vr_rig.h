@@ -17,6 +17,8 @@
 
 namespace vr {
 
+constexpr float kMaxOrbitPitch = 1.48353f;  // 85 degrees in either direction
+
 struct RigParams {
     float scale = 0.1f / 500.0f;             // metres per game unit; start fully zoomed out
     xm::Vec3 anchor = {0.0f, -0.8f, -1.2f};  // stage position of the watched point
@@ -61,6 +63,10 @@ struct RigState {
     uint32_t gravityViewHold = 0;  // camera flag for the event holding the view
     uint32_t gatewayShot = 0;
     float gatewayRecovery = 0.0f;
+    // Manual orbit offset from the gravity-following basis, in radians.
+    float pitch = 0.0f;
+    float pitchBy = 0.0f;
+    float pendingPitchTurn = 0.0f;
 };
 
 // Advances the rig towards the camera's framing by dt seconds and returns

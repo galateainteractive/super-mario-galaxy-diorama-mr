@@ -8,6 +8,9 @@
 #include "Game/Scene/SceneNameObjMovementController.hpp"
 #include "Game/Screen/LayoutActor.hpp"
 #include "Game/Util.hpp"
+#ifdef TARGET_PC
+#include "port/port.h"
+#endif
 
 namespace {
     void setDemoStartInfoCommon(DemoStartInfo* pStartInfo, const char* pDemoName, const char* pChar2, s32 a4, DemoStartInfo::DemoType demoType,
@@ -19,7 +22,14 @@ namespace {
 namespace DemoStartRequestUtil {
     void startDemoSystem(NameObj* pObj, const char* pDemoName, s32 a3, DemoStartInfo::DemoType demoType, DemoStartInfo::CinemaFrameType frameType,
                          DemoStartInfo::StarPointerType pointerType, DemoStartInfo::DeleteEffectType deleteEffectType, const char* pChar2) {
-        MR::getSceneNameObjMovementController()->requestStopSceneFor(MR::MovementControlType(a3), pObj);
+#ifdef TARGET_PC
+        // The ordinary NPC discussion still owns Mario, the camera, HUD and
+        // pointer. In the optional live mode, leave world movement running.
+        const bool liveDiscussion = a3 == 2 && demoType == DemoStartInfo::DemoType(0) &&
+                                    MR::isEqualString(pDemoName, "\x89\xef\x98\x62") && port_vr_live_dialogue();
+        if (!liveDiscussion)
+#endif
+            MR::getSceneNameObjMovementController()->requestStopSceneFor(MR::MovementControlType(a3), pObj);
         bool isCinemaFrame = frameType == DemoStartInfo::CinemaFrameType_0;
         if (demoType == DemoStartInfo::DemoType_TimeKeep) {
             DemoFunction::getDemoDirector()->startDemoTimeKeep(pObj, pDemoName, a3, isCinemaFrame, pChar2);

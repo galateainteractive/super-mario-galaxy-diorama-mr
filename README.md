@@ -68,6 +68,14 @@ game in VR through OpenXR.
   **Fixed view on gravity change** holds the viewing angle on honeycomb walls
   and in designated gravity rooms while the camera follows Mario. In Gateway
   Galaxy, the rabbit's pipe and Rosalina's reveal use stable framing.
+- **Optional camera orbit and transition controls.** The **Camera** tab groups
+  horizontal and vertical right-stick turning, smooth or snap rotation, and
+  comfort settings. Vertical orbit is optional in moving immersive VR. Auto
+  camera fading in GalaxyQuest VR and the immersive mission-intro fade are
+  independent options, both off by default. They can be restored individually.
+- **Live world during dialogue (experimental).** Enable it in the **Game**
+  tab to let scenery and enemies continue moving during immersive NPC
+  conversations. The original dialogue behavior is the default.
 - **Headset-relative movement and spatial audio.** Movement remains intuitive
   around every side of a planet, while Mario and world sounds are positioned
   relative to the listener and retain a quiet minimum volume at long range.
@@ -144,11 +152,11 @@ real depth, far behind the screen and out in front of it (*3D depth* sets
 how much). Switch *Passthrough* on to see your own room around the screen
 instead of the dark.
 
-**Comfort.** Turning happens in steps behind a short blink, sudden changes
-of gravity also happen behind a blink, and the edges of the view darken
-while the world turns. How far away Mario stands, how quickly the world
-follows him, which way the right stick turns the camera and more can be set
-on the VR settings panel: see [docs/CONTROLS.md](docs/CONTROLS.md).
+**Comfort.** Manual snap turns happen behind a short blink, and the edges of
+the view can darken while the world turns. The **Camera** tab offers smooth
+turning, optional vertical orbit and independent fades for automatic camera
+cuts in GalaxyQuest VR and immersive mission arrivals. Traditional game wipes
+remain active. See [docs/CONTROLS.md](docs/CONTROLS.md) for the full settings.
 
 **Languages.** The game plays in any language your disc has (English,
 French, German, Spanish or Italian on the European disc; English, French or

@@ -206,6 +206,9 @@ bool snapTurn(int dir);
 // round Mario at up to smooth_turn_speed deg/s, from the next frame on.
 bool smoothTurning();
 void setSmoothTurn(float push);
+bool verticalOrbitActive();
+void setVerticalOrbit(float push);
+void snapVerticalOrbit(int dir);
 // The smooth_turn setting itself, and smooth_turn_speed in rad/s: where the
 // diorama is not shown, the stick turns the game camera smoothly.
 bool smoothTurnOn();

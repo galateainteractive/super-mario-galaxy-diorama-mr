@@ -223,7 +223,7 @@ void tiltText(float value, char* out, size_t size) {
     }
 }
 
-const Item kScreenItems[] = {
+constexpr Item kScreenItems[] = {
     {"giant_screen", "Giant screen", "Play on a big screen, no diorama", kSwitch},
     {"screen_distance", "Screen distance", "How far away the giant screen is", kSlider, 2.5f, 10.0f, 0.5f, "%.1f m", giantOn},
     {"screen_tilt", "View tilt", nullptr, kStepper, -20.0f, 90.0f, 5.0f, nullptr, giantOn, hintScreenTilt, nullptr, tiltText},
@@ -234,7 +234,7 @@ const Item kScreenItems[] = {
     {"stereo_far", "3D far depth", "How far behind the screen the sky is", kStepper, 0.5f, 1.0f, 0.05f, "%.2f", stereoOn},
     {"stereo_resolution", "3D resolution", "Size of each eye's picture", kStepper, 0.5f, 1.0f, 0.05f, "%.2f", stereoOn},
 };
-const Item kDioramaItems[] = {
+constexpr Item kDioramaItems[] = {
     {"galaxyquest_vr", "GalaxyQuest VR", "Original VR camera and on-screen HUD", kSwitch},
     {"diorama_distance", "Diorama distance", nullptr, kSlider, 0.6f, 10.0f, 0.2f, "%.1f m", nullptr, hintDiorama},
     {"diorama_height", "Height", "Mario below your eyes", kStepper, 0.0f, 1.6f, 0.05f, "%.2f m"},
@@ -249,17 +249,21 @@ const Item kDioramaItems[] = {
     {"diorama_recenter", "Recenter diorama", "Mario in front at the widest view", kAction, 0, 0, 0, nullptr, nullptr, nullptr, nullptr,
      recenterText, recenterGet, recenterSet},
 };
-const Item kMotionItems[] = {
+constexpr Item kCameraItems[] = {
+    {"invert_camera", "Invert camera", nullptr, kSwitch, 0, 0, 0, nullptr, nullptr, hintInvert},
+    {"vertical_camera_orbit", "Vertical camera orbit", "Moving VR: up/down; click for first person", kSwitch},
+    {"smooth_turn", "Smooth camera turning", "On: smooth; off: snap (both axes)", kSwitch},
+    {"smooth_turn_speed", "Turn speed", "With the stick pushed all the way", kSlider, 30.0f, 240.0f, 15.0f, "%.0f deg/s", smoothTurnOn},
+    {"snap_turn_angle", "Snap turn angle", "Diorama: a flick of the right stick", kStepper, 15.0f, 90.0f, 15.0f, "%.0f deg", snapTurnOn},
+    {"automatic_camera_fade", "Auto camera fading", "GalaxyQuest VR: blink on camera cuts", kSwitch},
+    {"mission_intro_fade", "Mission intro fade", "Fade during immersive mission arrivals", kSwitch},
     {"keep_gravity_heading", "Fixed view on gravity change", "VR gravity arrows and honeycomb walls", kSwitch},
-    {"spatial_audio", "Spatial game audio", "Hear sounds from their 3D positions", kSwitch},
-    {"left_handed_motion", "Left-handed controls", "Left trigger shoots; X confirms menus", kSwitch},
     {"follow_smoothing", "Follow smoothing", "How gently the world follows Mario", kStepper, 0.0f, 0.5f, 0.02f, "%.2f s"},
     {"turn_smoothing", "Turn smoothing", "How gently it turns with gravity", kStepper, 0.0f, 1.5f, 0.05f, "%.2f s"},
     {"vignette", "Turn vignette", "Darker edges while the world turns", kStepper, 0.0f, 1.0f, 0.1f, "%.1f"},
-    {"cutaway", "See through scenery", "Fade what hides Mario from you", kSwitch},
     {"turn_with_camera", "Turn with the camera", "The world swings with the game camera", kSwitch},
 };
-const Item kPictureItems[] = {
+constexpr Item kPictureItems[] = {
     {"space_warp", "Smooth motion", "SpaceWarp: 120 frames a second", kSwitch},
     {"super_resolution", "Super resolution", "Sharper upscaling by the headset", kSwitch},
     {"sharpening", "FidelityFX CAS", "Contrast adaptive sharpening", kSwitch},
@@ -272,15 +276,15 @@ const Item kPictureItems[] = {
      nullptr, particleQualityText},
     {"refresh_rate", "Refresh rate", "120 fits the game's 60 frames a second", kStepper, 0, 0, 0, "%.0f Hz", nullptr, nullptr, refreshOptions},
     {"high_clocks", "High clocks", "Faster CPU and GPU; from the next start", kSwitch},
+    {"cutaway", "See through scenery", "Fade what hides Mario from you", kSwitch},
 };
 constexpr Item kGameItems[] = {
     {"star_bit_vacuum", "Star Bit Vacuum", "Grab at your hip, then aim to collect", kSwitch},
+    {"left_handed_motion", "Left-handed controls", "Left trigger shoots; X confirms menus", kSwitch},
+    {"spatial_audio", "Spatial game audio", "Hear sounds from their 3D positions", kSwitch},
+    {"live_dialogue", "Live world during dialogue", "Experimental: enemies and scenery move", kSwitch},
     {"language", "Language", nullptr, kStepper, 0, 0, 0, nullptr, severalLanguages, hintLanguage, languageOptions, languageText, languageGet,
      languageSet, languageFile},
-    {"invert_camera", "Invert camera", nullptr, kSwitch, 0, 0, 0, nullptr, nullptr, hintInvert},
-    {"smooth_turn", "Smooth turning", "The right stick turns the view steadily", kSwitch},
-    {"smooth_turn_speed", "Turn speed", "With the stick pushed all the way", kSlider, 30.0f, 240.0f, 15.0f, "%.0f deg/s", smoothTurnOn},
-    {"snap_turn_angle", "Snap turn angle", "Diorama: a flick of the right stick", kStepper, 15.0f, 90.0f, 15.0f, "%.0f deg", snapTurnOn},
     {"spin_shake_strength", "Spin shake strength", "Lower needs a gentler shake", kSlider, 0.2f, 1.6f, 0.1f, nullptr, nullptr, nullptr, nullptr,
      spinStrengthText},
     {"skip_hold", "Hold A to skip", "Cutscenes and dialogues", kStepper, 0.0f, 3.0f, 0.25f, nullptr, nullptr, nullptr, nullptr, skipText},
@@ -300,14 +304,14 @@ struct Tab {
     const Item* items;
     int count;
 };
-const int kMaxItems = 11;  // on a tab
+const int kMaxItems = 12;  // on a tab
 #define TAB(name, items) {name, items, (int)(sizeof(items) / sizeof(items[0]))}
 #define FITS(items) static_assert(sizeof(items) / sizeof(items[0]) <= kMaxItems, "too many settings on a tab")
-const Tab kTabs[] = {TAB("Screen", kScreenItems), TAB("Diorama", kDioramaItems), TAB("Motion", kMotionItems), TAB("Picture", kPictureItems),
+constexpr Tab kTabs[] = {TAB("Screen", kScreenItems), TAB("Diorama", kDioramaItems), TAB("Camera", kCameraItems), TAB("Picture", kPictureItems),
                      TAB("Game", kGameItems), {"Level", nullptr, 0}};
 FITS(kScreenItems);
 FITS(kDioramaItems);
-FITS(kMotionItems);
+FITS(kCameraItems);
 FITS(kPictureItems);
 FITS(kGameItems);
 FITS(kLevelItems);
@@ -316,6 +320,7 @@ FITS(kLevelItems);
 const int kTabCount = (int)(sizeof(kTabs) / sizeof(kTabs[0]));
 const int kLevelTab = kTabCount - 1;
 const int kGameTab = kLevelTab - 1;
+const int kDioramaTab = 1, kCameraTab = 2, kPictureTab = 3;
 Item sLevelRows[kMaxItems];
 Tab sLevelTab{"Level", sLevelRows, 0};
 constexpr int kLevelVisibleRows = 10;
@@ -409,12 +414,21 @@ const xm::Vec3 kDefaultCenter{0.60f, -0.12f, -0.88f};
 const float kDefaultsX0 = 448.0f, kDefaultsX1 = 608.0f, kDefaultsY0 = 24.0f, kDefaultsY1 = 70.0f;
 const float kTabsY0 = 92.0f, kTabsY1 = 148.0f, kTabsX0 = 24.0f, kTabW = (kTexW - 48.0f) / kTabCount;
 constexpr float kRowsTop = 172.0f, kRowH = 124.0f;
-constexpr float kGameRowH = 94.0f;
+constexpr float kDenseRowH = 94.0f;
+constexpr float kCompactRowH = 103.0f;
+constexpr float rowHeightForTab(int tab) {
+    if (tab == kCameraTab) return kDenseRowH;
+    if (tab == kDioramaTab || tab == kPictureTab || tab == kGameTab) return kCompactRowH;
+    return kRowH;
+}
 static_assert([] {
-    int rows = 0;
-    for (const auto& item : kGameItems) rows += item.kind == kSlider ? 2 : 1;
-    return rows * kGameRowH + kRowsTop <= kTexH;
-}(), "Game tab controls must fit in the panel");
+    for (int tab = 0; tab < kLevelTab; ++tab) {
+        int rows = 0;
+        for (int i = 0; i < kTabs[tab].count; ++i) rows += kTabs[tab].items[i].kind == kSlider ? 2 : 1;
+        if (rows * rowHeightForTab(tab) + kRowsTop > kTexH) return false;
+    }
+    return true;
+}(), "Settings tab controls must fit in the panel");
 const float kControlY = 42.0f;  // a row's control, below the row's top
 const float kButtonR = 30.0f;
 const float kStepMinusX = 388.0f, kStepPlusX = 580.0f;
@@ -476,10 +490,10 @@ void setupPose() {
     sModel = m;
 }
 
-float currentRowH() { return sTab == kGameTab ? kGameRowH : sTab == 1 ? 103.0f : kRowH; }
-float currentControlY() { return sTab == kGameTab ? 34.0f : sTab == 1 ? 38.0f : kControlY; }
-float currentHintY() { return sTab == kGameTab ? 78.0f : sTab == 1 ? 86.0f : 96.0f; }
-float currentSliderY() { return sTab == kGameTab ? 140.0f : sTab == 1 ? 150.0f : kSliderY; }
+float currentRowH() { return rowHeightForTab(sTab); }
+float currentControlY() { return currentRowH() == kDenseRowH ? 34.0f : currentRowH() == kCompactRowH ? 38.0f : kControlY; }
+float currentHintY() { return currentRowH() == kDenseRowH ? 78.0f : currentRowH() == kCompactRowH ? 86.0f : 96.0f; }
+float currentSliderY() { return currentRowH() == kDenseRowH ? 140.0f : currentRowH() == kCompactRowH ? 150.0f : kSliderY; }
 
 // The top of item `index`'s row on the current tab.
 float rowTop(int index) {

@@ -37,6 +37,15 @@ xm::Vec3 turn(xm::Vec3 v, xm::Vec3 axis, float angle) {
 
 }  // namespace
 
+// World axes of the rendered rig, including the manual vertical orbit.
+static void rigAxes(const RigState& rig, xm::Vec3* r, xm::Vec3* u, xm::Vec3* b) {
+    *r = xm::normalize(xm::cross(rig.forward, rig.up));
+    const xm::Vec3 back = rig.forward * -1.0f;
+    const float c = cosf(rig.pitch), s = sinf(rig.pitch);
+    *u = rig.up * c - back * s;
+    *b = rig.up * s + back * c;
+}
+
 xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo& cam, float dt) {
     // Camera basis in world space: the view matrix rows are the camera's
     // right / up / back axes.
@@ -139,7 +148,8 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
                              xm::length(target - rig.pivot) > params.snapDistance);
     flip = flip && !holdingGravityView && !gatewayShot && !recoveringGatewayShot;
     bool snapTurn = rig.valid && rig.pendingTurn != 0.0f;
-    rig.snapped = cut || flip || snapTurn;
+    bool snapPitch = rig.valid && !params.staticWorld && rig.pendingPitchTurn != 0.0f;
+    rig.snapped = cut || flip || snapTurn || snapPitch;
     rig.recentUp = rig.snapped ? up : xm::normalize(rig.recentUp + (up - rig.recentUp) * blend(dt, 0.07f));
     if (cut) {
         if (centre) {
@@ -248,9 +258,14 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
 
     // Stage-from-world: world axes (right, up, back) -> stage X, Y, Z, scaled,
     // with the pivot at the anchor.
-    xm::Vec3 r = xm::normalize(xm::cross(rig.forward, rig.up));
-    xm::Vec3 u = rig.up;
-    xm::Vec3 b = rig.forward * -1.0f;
+    const float oldPitch = rig.pitch;
+    const float pitchStep = snapPitch ? rig.pendingPitchTurn : rig.pitchBy;
+    rig.pitch = params.staticWorld ? 0.0f : fmaxf(-kMaxOrbitPitch, fminf(kMaxOrbitPitch, rig.pitch + pitchStep));
+    rig.pitchBy = 0.0f;
+    rig.pendingPitchTurn = 0.0f;
+    if (dt > 0.0f && !rig.snapped) rig.turnRate = fmaxf(rig.turnRate, fabsf(rig.pitch - oldPitch) / dt);
+    xm::Vec3 r, u, b;
+    rigAxes(rig, &r, &u, &b);
     xm::Mat4 rot = xm::Mat4::identity();
     rot.at(0, 0) = r.x, rot.at(0, 1) = r.y, rot.at(0, 2) = r.z;
     rot.at(1, 0) = u.x, rot.at(1, 1) = u.y, rot.at(1, 2) = u.z;
@@ -269,13 +284,6 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         worldFromView.at(i, 3) = -(worldFromView.at(i, 0) * t.x + worldFromView.at(i, 1) * t.y + worldFromView.at(i, 2) * t.z);
     }
     return stageFromWorld * worldFromView;
-}
-
-// World axes of the rig: right, up, back map to stage X, Y, Z.
-static void rigAxes(const RigState& rig, xm::Vec3* r, xm::Vec3* u, xm::Vec3* b) {
-    *r = xm::normalize(xm::cross(rig.forward, rig.up));
-    *u = rig.up;
-    *b = rig.forward * -1.0f;
 }
 
 xm::Vec3 stageDirToWorld(const RigState& rig, xm::Vec3 d) {

@@ -522,6 +522,10 @@ vr::RigParams sRigParams;
 vr::RigParams sSavedDioramaRigParams;
 std::atomic<bool> sGalaxyQuestVr{false};
 bool sGalaxyQuestHoldGravityView = true;
+bool sAutomaticCameraFade = false;
+std::atomic<bool> sMissionIntroFade{false};
+bool sVerticalOrbit = false;
+std::atomic<bool> sLiveDialogue{false};
 
 vr::RigParams& dioramaSettingsRig() { return sGalaxyQuestVr.load() ? sSavedDioramaRigParams : sRigParams; }
 // The live anchor is moved by the grip gestures. Keep the configured home
@@ -562,6 +566,7 @@ float sSnapTurnAngle = 45.0f;
 // The stick's push for the smooth turn, -1..1 (positive: the view goes round
 // Mario to the right), from the input thread.
 std::atomic<float> sSmoothTurnPush{0.0f};
+float sVerticalOrbitPush = 0.0f;
 // How far the view is pitched up, degrees, on the giant screen and in the
 // diorama (screen_tilt, diorama_tilt; xr_app.cpp tilts the app's space).
 float sScreenTilt = 0.0f, sDioramaTilt = 0.0f;
@@ -1541,9 +1546,9 @@ void publishCullView(const vr::FrameInfo& frame, const gpu::CameraInfo& cam) {
     if (sGalaxyQuestVr.load()) {
         // GalaxyQuest 0.1.12 uses the recentered play space, independent of
         // head turns, for the stick's directions in the moving VR scene.
-        sMoveRight = vr::stageDirToWorld(sRig, {1, 0, 0});
-        sMoveUp = vr::stageDirToWorld(sRig, {0, 1, 0});
-        sMoveForward = vr::stageDirToWorld(sRig, {0, 0, -1});
+        sMoveRight = xm::normalize(xm::cross(sRig.forward, sRig.up));
+        sMoveUp = sRig.up;
+        sMoveForward = sRig.forward;
     } else if (sRigParams.staticWorld) {
         // These are the actual screen axes in game world space. Galaxy's own
         // movement code projects them onto Mario's curved ground and handles
@@ -1613,6 +1618,8 @@ extern "C" void port_vr_wipe(int kind, float closed, unsigned int rgb) {
 extern "C" int port_vr_diorama(void) { return sDioramaShown.load(); }
 extern "C" void port_vr_save_window(int visible) { sSaveWindowVisible.store(visible != 0); }
 extern "C" int port_vr_immersive_cutscenes(void) { return (sGalaxyQuestVr.load() || sImmersiveCutscenes.load()) ? 1 : 0; }
+extern "C" int port_vr_live_dialogue(void) { return sLiveDialogue.load() && sDioramaShown.load(); }
+extern "C" int port_vr_mission_intro_fade(void) { return sMissionIntroFade.load(); }
 
 extern "C" float port_vr_particle_emission_scale(void) {
     if (!sDioramaShown.load()) return 1.0f;
@@ -1881,6 +1888,10 @@ vr::Setting sSettings[] = {
     {"keep_diorama_view", 0.0f, 1.0f, 0.0f, FLAG(sKeepDioramaViewOnNewLevel)},
     {"follow_smoothing", 0.0f, 10.0f, 0.0f, NUMBER(dioramaSettingsRig().posHalfLife)},
     {"keep_gravity_heading", 0.0f, 1.0f, 0.0f, FLAG(sGalaxyQuestHoldGravityView)},
+    {"automatic_camera_fade", 0.0f, 1.0f, 0.0f, FLAG(sAutomaticCameraFade)},
+    {"mission_intro_fade", 0.0f, 1.0f, 0.0f, FLAG(sMissionIntroFade)},
+    {"vertical_camera_orbit", 0.0f, 1.0f, 0.0f, FLAG(sVerticalOrbit)},
+    {"live_dialogue", 0.0f, 1.0f, 0.0f, FLAG(sLiveDialogue)},
     {"turn_smoothing", 0.0f, 10.0f, 0.0f, NUMBER(dioramaSettingsRig().rotHalfLife)},
     {"vignette", 0.0f, 1.0f, 0.0f, NUMBER(sVignetteStrength)},
     {"cutaway", 0.0f, 1.0f, 0.0f, FLAG(sCutawayOn)},
@@ -2266,10 +2277,12 @@ bool spaceWarp() { return sSpaceWarp; }
 // which the headset places afresh on every refresh.
 float viewMargin() { return sShownVrMode ? sViewMargin : 0.0f; }
 bool superResolution() { return sSuperRes; }
+static float snapTurnStep() {
+    return (sGalaxyQuestVr.load() ? 45.0f : sSnapTurnAngle) * 0.017453293f;
+}
 bool snapTurn(int dir) {
     if (!sVrMode || !sRig.valid || sRigParams.turnWithCamera || dir == 0) return false;
-    const float angle = sGalaxyQuestVr.load() ? 45.0f : sSnapTurnAngle;
-    sRig.pendingTurn += (dir > 0 ? 1.0f : -1.0f) * angle * 0.017453293f;
+    sRig.pendingTurn += (dir > 0 ? 1.0f : -1.0f) * snapTurnStep();
     port_log("vr: snap turn %s", dir > 0 ? "right" : "left");
     return true;
 }
@@ -2277,6 +2290,19 @@ bool smoothTurning() { return sSmoothTurn && sVrMode && sRig.valid && !sRigParam
 bool smoothTurnOn() { return sSmoothTurn; }
 float smoothTurnSpeed() { return sSmoothTurnSpeed * 0.017453293f; }
 void setSmoothTurn(float push) { sSmoothTurnPush.store(push > 1.0f ? 1.0f : push < -1.0f ? -1.0f : push); }
+bool verticalOrbitActive() {
+    const auto& renderer = gpu::renderer();
+    constexpr uint32_t blocked = PORT_GX_CAMERA_SCRIPTED | PORT_GX_CAMERA_POINTER_UI | PORT_GX_CAMERA_TEXT_UI;
+    return sVerticalOrbit && sVrMode && sRig.valid && !sRigParams.staticWorld && renderer.hasFrame() &&
+           (renderer.camera().flags & PORT_GX_CAMERA_PLAYER) && !(renderer.camera().flags & blocked) &&
+           !settingsMenuOpen() && !settingsShown() && !setupActive() && !sSaveWindowVisible.load();
+}
+void setVerticalOrbit(float push) { sVerticalOrbitPush = push; }
+void snapVerticalOrbit(int dir) {
+    if ((dir > 0 && sRig.pitch < kMaxOrbitPitch) || (dir < 0 && sRig.pitch > -kMaxOrbitPitch)) {
+        sRig.pendingPitchTurn += (dir > 0 ? 1.0f : -1.0f) * snapTurnStep();
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Dynamic resolution.  The game renders each eye into a target of the
@@ -2952,6 +2978,7 @@ void beginFrame(const FrameInfo& frame) {
                 forward = xm::normalize(forward);
                 sRigParams.anchor = head + forward * sDioramaHomeDistance - xm::Vec3{0, 1, 0} * sDioramaHomeHeight;
                 if (!sRecenterKeepZoom) sRigParams.scale = 0.1f / 500.0f;
+                sRig.pitch = 0.0f;
                 sRig.valid = false;
             }
             sRecenterAfterFrame = 0;
@@ -2965,6 +2992,7 @@ void beginFrame(const FrameInfo& frame) {
             recenterCamera.flags |= PORT_GX_CAMERA_CENTRE_PLAYER;
             rigCamera = &recenterCamera;
         }
+        if (sRigParams.staticWorld || !sVerticalOrbit) sRig.pitch = 0.0f;
         bool hasHandRotation = fabsf(handRotation.w - 1.0f) > 1e-6f || fabsf(handRotation.x) > 1e-6f || fabsf(handRotation.y) > 1e-6f ||
                                fabsf(handRotation.z) > 1e-6f;
         if (sRigParams.staticWorld && sRig.valid && hasHandRotation && handPivotValid) {
@@ -3004,13 +3032,20 @@ void beginFrame(const FrameInfo& frame) {
         xm::Vec3 prevPivot = sRig.pivot;
         sRig.turnBy = sGestureTurnBy;
         sGestureTurnBy = 0.0f;
+        const bool orbitActive = verticalOrbitActive();
+        sRig.pitchBy = orbitActive && sSmoothTurn ? sVerticalOrbitPush * smoothTurnSpeed() * dt : 0.0f;
+        if (!orbitActive || sSmoothTurn) sRig.pendingPitchTurn = 0.0f;
         if (smoothTurning()) {
             sRig.turnBy += sSmoothTurnPush.load() * sSmoothTurnSpeed * 0.017453293f * dt;
         }
         sRigParams.holdViewOnGravityChange = galaxyQuestVr && sGalaxyQuestHoldGravityView;
         sRigParams.holdGatewayShots = galaxyQuestVr;
         const uint32_t previousGatewayShot = sRig.gatewayShot;
+        const bool manualSnapTurn = sRig.pendingTurn != 0.0f || sRig.pendingPitchTurn != 0.0f;
         sStageFromView = updateRig(sRig, sRigParams, *rigCamera, dt);
+        if (galaxyQuestVr && sRig.snapped && !manualSnapTurn) {
+            port_log("vr: automatic camera cut, comfort fade %s, player flags 0x%x", sAutomaticCameraFade ? "on" : "off", camera.flags);
+        }
         if (sRig.gatewayShot != previousGatewayShot) {
             const uint32_t shot = sRig.gatewayShot ? sRig.gatewayShot : previousGatewayShot;
             port_log("vr: Gateway %s camera %s", shot & PORT_GX_CAMERA_ROSALINA_REVEAL ? "Rosalina" : "rabbit pipe",
@@ -3036,7 +3071,9 @@ void beginFrame(const FrameInfo& frame) {
         // player, and out over ~0.3 s once it no longer does.
         bool hidden = sCutawayOn && (sCutawayTest || (r.camera().flags & PORT_GX_CAMERA_OCCLUDED));
         sCutAmount = hidden ? fminf(1.0f, sCutAmount + dt / 0.15f) : fmaxf(0.0f, sCutAmount - dt / 0.3f);
-        if (sRig.snapped && sFade <= 0.0f) {
+        // Keep SpaceWarp's cut marker even without an automatic comfort
+        // blink. Presentation fades and the game's own wipes are separate.
+        if (sRig.snapped && sFade <= 0.0f && (!galaxyQuestVr || sAutomaticCameraFade || manualSnapTurn)) {
             sFade = 1.0f;  // cut to black and fade back in
         }
         publishCullView(frame, camera);

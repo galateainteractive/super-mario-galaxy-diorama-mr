@@ -166,6 +166,8 @@ void port_vr_vacuum_model_radius(float radius);
 void port_gx_vacuum_bit(int rgb);  // packed RGB, or -1 to end the draw group
 // A new GameScene will recenter the tabletop at its widest view.
 void port_vr_diorama_new_level(void);
+int port_vr_live_dialogue(void);
+int port_vr_mission_intro_fade(void);
 
 // Frame-time statistics (platform/src/port/perf.cpp), logged every 10 s.
 void port_perf_frame_begin(void);      // the game thread starts a frame

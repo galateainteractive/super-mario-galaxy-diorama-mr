@@ -43,8 +43,8 @@ position. Its Diorama MR additions include:
   and angle across transitions instead of applying the automatic placement.
 - Movement remains headset-relative, including while Mario is underneath a
   planet in static mode.
-- **Spatial game audio** uses the headset as Galaxy's 3D sound listener while
-  retaining a quiet floor for distant Mario and world sounds.
+- **Spatial game audio** in the **Game** tab uses the headset as Galaxy's 3D
+  sound listener while retaining a quiet floor for distant Mario and world sounds.
 - **Mario gloves** places the game's own glove meshes over the player's hands
   at a fixed real-world size. **Hand HUD** moves the small gameplay counters
   to cards above the hands. Dialogue, character text and menus continue to use
@@ -71,6 +71,30 @@ position. Its Diorama MR additions include:
   by default for real-time 3D scenes shown on the virtual screen.
 - **Left-handed controls** moves Wii Remote pointing, tilt and shake to the
   left hand, swaps the B/Z trigger roles and uses X to confirm pointer menus.
+  It is available in the **Game** tab.
+
+## Camera and dialogue options
+
+The **Camera** tab brings the turning and comfort controls together:
+
+- **Vertical camera orbit** (off by default) lets the right stick orbit up
+  and down around Mario in moving immersive VR. Press the stick to open
+  first-person look when needed.
+- **Smooth camera turning** (off by default) controls both horizontal turning
+  and optional vertical orbit. With it off, turns happen in steps; with it on,
+  the **Turn speed** adjusts the smooth rotation.
+- **Auto camera fading** (off by default) restores comfort blinks on automatic
+  camera cuts in GalaxyQuest VR. Manual snap turns keep their comfort blink.
+- **Mission intro fade** (off by default) restores the dark visual transition
+  during immersive mission arrivals independently of the automatic camera fade.
+  Some brief transition imagery can become visible with this option off.
+- **Fixed view on gravity change** stays enabled by default in the supported
+  GalaxyQuest VR gravity-arrow and honeycomb sections.
+
+The **Game** tab also offers **Live world during dialogue** (experimental,
+off by default), which lets scenery and enemies continue moving while Mario
+is talking during an immersive NPC conversation. **See through scenery** is
+now in **Picture**. All options keep their previous saved values when updated.
 
 Rendering uses dynamic resolution. **Lowest resolution** is the quality floor;
 the renderer raises resolution again when GPU time permits. Some galaxies,

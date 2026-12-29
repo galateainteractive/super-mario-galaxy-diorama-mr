@@ -1048,9 +1048,14 @@ void updateInput(App& a, XrTime time) {
     // menus; the camera no longer takes them then.
     XrVector2f look = getVec2(a, a.lookAction);
     float lx = fabsf(look.x), ly = fabsf(look.y);
+    const bool verticalOrbit = vr::verticalOrbitActive();
+    const bool smoothTurn = vr::smoothTurnOn();
+    const float verticalPush = verticalOrbit && smoothTurn && ly > 0.2f && ly > lx ?
+        copysignf(fminf(1.0f, (ly - 0.2f) / 0.7f), look.y) : 0.0f;
+    vr::setVerticalOrbit(verticalPush);
     bool smooth = vr::smoothTurning();
     float stick = 0.0f;
-    if (vr::smoothTurnOn() && lx > 0.2f && lx >= ly * 0.75f) {
+    if (vr::smoothTurnOn() && lx > 0.2f && lx >= ly * 0.75f && (!verticalOrbit || lx >= ly)) {
         stick = (look.x < 0.0f ? -1.0f : 1.0f) * fminf(1.0f, (lx - 0.2f) / 0.7f);
     }
     vr::setSmoothTurn(smooth ? stick * (vr::invertCamera() ? -1.0f : 1.0f) : 0.0f);
@@ -1062,12 +1067,14 @@ void updateInput(App& a, XrTime time) {
             a.dpadTurned = smooth || vr::snapTurn((look.x < 0.0f ? -1 : 1) * (vr::invertCamera() ? -1 : 1));
         } else if (ly > 0.7f) {
             a.dpad = look.y > 0.0f ? W_UP : W_DOWN;
+            a.dpadTurned = verticalOrbit;
+            if (verticalOrbit && !smoothTurn) vr::snapVerticalOrbit(look.y > 0.0f ? 1 : -1);
         }
     } else if (fmaxf(lx, ly) < 0.4f) {
         a.dpad = 0;
         a.dpadTurned = false;
     }
-    if (!a.dpadTurned) pad.buttons |= a.dpad;
+    if (!a.dpadTurned && !(verticalOrbit && (a.dpad == W_UP || a.dpad == W_DOWN))) pad.buttons |= a.dpad;
 
     // B and Y stay on their physical buttons. Flicking the selected Wii Remote
     // hand produces remote shake; flicking the other hand produces Nunchuk
