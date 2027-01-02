@@ -3040,6 +3040,8 @@ void beginFrame(const FrameInfo& frame) {
         }
         sRigParams.holdViewOnGravityChange = galaxyQuestVr && sGalaxyQuestHoldGravityView;
         sRigParams.holdGatewayShots = galaxyQuestVr;
+        sRigParams.smoothPullStarPath = galaxyQuestVr && (camera.flags & PORT_GX_CAMERA_PULL_STAR_PATH) &&
+                                       !(camera.flags & nonGameplay) && !pauseMenuOpen && !sPausePoseActive && !sSaveWindowVisible.load();
         const uint32_t previousGatewayShot = sRig.gatewayShot;
         const bool manualSnapTurn = sRig.pendingTurn != 0.0f || sRig.pendingPitchTurn != 0.0f;
         sStageFromView = updateRig(sRig, sRigParams, *rigCamera, dt);
@@ -3089,7 +3091,9 @@ void beginFrame(const FrameInfo& frame) {
     // pair, on the giant screen and on the screen the diorama gives way to
     // (a launch star's flight, a cutscene); the screen's 3D pictures at the
     // screen's render scale.
-    sStereoFrame = sStereoScreen && screen3d;
+    // The cannon shot uses the exact pixel beneath the controller's ray.
+    // Keep its scene and crosshair on the same plane as the screen.
+    sStereoFrame = sStereoScreen && screen3d && !(r.camera().flags & PORT_GX_CAMERA_CANNON_AIM);
     float picture = (sStereoFrame ? sStereoSize : 1.0f) * (screen3d ? sScreenScale : 1.0f);
     int pictureW = (int)lroundf(sFlat.width * picture), pictureH = (int)lroundf(sFlat.height * picture);
     sScaledFrame = screen3d && !sStereoFrame && pictureW < sFlat.width;
@@ -3615,8 +3619,12 @@ bool pointerFromRay(xm::Vec3 origin, xm::Vec3 dir, float* x, float* y, xm::Vec3 
 
 bool pointerFromRayImpl(xm::Vec3 origin, xm::Vec3 dir, float* x, float* y) {
     const gpu::CameraInfo& cam = gpu::renderer().camera();
-    sPointerInWorld = sVrMode && !(cam.flags & PORT_GX_CAMERA_POINTER_UI);
-    if (sVrMode && !(cam.flags & PORT_GX_CAMERA_POINTER_UI)) {
+    // Use the aiming screen as soon as the cannon view starts, including
+    // the first part of the presentation fade out of the diorama.
+    const bool useVrPointer = sVrMode && !(cam.flags & PORT_GX_CAMERA_CANNON_AIM);
+    const bool inWorld = useVrPointer && !(cam.flags & PORT_GX_CAMERA_POINTER_UI);
+    sPointerInWorld = inWorld;
+    if (inWorld) {
         // Aiming into the diorama: take the point of the ray nearest the
         // watched point (Mario) and project it with the game camera, so the
         // game's pointer ray passes through what the player aims at.
@@ -3642,7 +3650,7 @@ bool pointerFromRayImpl(xm::Vec3 origin, xm::Vec3 dir, float* x, float* y) {
         *y = fminf(0.98f, fmaxf(-0.98f, -(vy / -vz) / ty));
         return true;
     }
-    if (sVrMode) {
+    if (useVrPointer) {
         xm::Vec3 center = hudCenter();
         sAimLength = panelDistance(origin, dir, center, sPausePoseActive ? sPauseHudNormal : xm::Vec3{0, 0, 1});
         return sPausePoseActive

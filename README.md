@@ -68,6 +68,12 @@ game in VR through OpenXR.
   **Fixed view on gravity change** holds the viewing angle on honeycomb walls
   and in designated gravity rooms while the camera follows Mario. In Gateway
   Galaxy, the rabbit's pipe and Rosalina's reveal use stable framing.
+  In Space Junk Galaxy's Pull Star Path mission, surface changes use smoother
+  camera realignment while continuing to follow Mario.
+- **Working cannon aiming in both immersive modes.** Entering a cannon's
+  aiming view opens the virtual screen with the game camera and its sight
+  aligned to the controller pointer. Diorama or GalaxyQuest VR resumes once
+  aiming ends.
 - **Optional camera orbit and transition controls.** The **Camera** tab groups
   horizontal and vertical right-stick turning, smooth or snap rotation, and
   comfort settings. Vertical orbit is optional in moving immersive VR. Auto

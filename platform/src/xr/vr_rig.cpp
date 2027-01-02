@@ -1,4 +1,5 @@
 #include "vr_rig.h"
+#include "port/compat.h"
 #include "port/vr_camera_flags.h"
 
 #include <math.h>
@@ -103,13 +104,20 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     const bool recoveringGatewayShot = rig.gatewayRecovery > 0.0f;
     if (recoveringGatewayShot) centre = true;
 
-    bool playerTeleported = centre && rig.centred && xm::length(p - rig.lastPlayer) > params.snapDistance;
+    const bool moving = rig.valid && !params.staticWorld;
+    const bool trackPullStarPath = moving && params.smoothPullStarPath && player && rig.centred;
+    const float playerStep = (centre || trackPullStarPath) && rig.centred ? xm::length(p - rig.lastPlayer) : 0.0f;
+    const bool playerTeleported = playerStep > params.snapDistance;
+    const bool smoothSurface = trackPullStarPath && !playerTeleported;
+    const bool cameraTargetChanged = trackPullStarPath && !centre;
+    if (smoothSurface) centre = true;
     // Compare with recent gravity to distinguish a switch from walking
     // around a planet. Bee Mario blends into wall gravity, so use the
     // attachment state before that gradual change starts turning the view.
-    bool moving = rig.valid && !params.staticWorld;
-    bool suddenGravity = moving && xm::dot(rig.recentUp, up) < cosf(params.gravitySnapAngle);
-    bool flip = suddenGravity || (moving && xm::dot(rig.up, up) < cosf(params.maxUpLag));
+    const float gravityDot = xm::dot(rig.recentUp, up);
+    const bool suddenGravity = moving && gravityDot < cosf(params.gravitySnapAngle);
+    const bool gravityLag = moving && xm::dot(rig.up, up) < cosf(params.maxUpLag);
+    bool flip = suddenGravity || gravityLag;
     const bool beeWall = (cam.flags & PORT_GX_CAMERA_BEE_WALL) != 0;
     const bool arrowField = (cam.flags & PORT_GX_CAMERA_GRAVITY_ARROWS) != 0;
     const bool beeDetaching = rig.gravityViewHold == PORT_GX_CAMERA_BEE_WALL;
@@ -131,6 +139,13 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         rig.gravityViewHold = PORT_GX_CAMERA_GRAVITY_ARROWS;
     }
     const bool holdingGravityView = rig.gravityViewHold != 0;
+    if (!smoothSurface) {
+        rig.surfaceTurnHold = 0.0f;
+    } else if (suddenGravity) {
+        rig.surfaceTurnHold = 0.16f;
+    } else {
+        rig.surfaceTurnHold = fmaxf(0.0f, rig.surfaceTurnHold - dt);
+    }
     if (centre) {
         if (holdingGravityView || gatewayShot || recoveringGatewayShot) {
             rig.lift = 0.0f;
@@ -144,13 +159,28 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
     }
     rig.centred = centre;
 
-    bool cut = !rig.valid || (moving && !holdingGravityView && !gatewayShot && !recoveringGatewayShot &&
-                             xm::length(target - rig.pivot) > params.snapDistance);
-    flip = flip && !holdingGravityView && !gatewayShot && !recoveringGatewayShot;
+    const bool allowTargetCut = moving && !holdingGravityView && !gatewayShot && !recoveringGatewayShot;
+    const float targetGap = allowTargetCut || trackPullStarPath ? xm::length(target - rig.pivot) : 0.0f;
+    const bool distantTarget = targetGap > params.snapDistance;
+    unsigned cutReasons = 0;
+    if (trackPullStarPath) {
+        cutReasons = (suddenGravity ? 1u : 0u) | (gravityLag ? 2u : 0u) | (distantTarget ? 4u : 0u) |
+                     (cameraTargetChanged ? 8u : 0u) | (playerTeleported ? 16u : 0u);
+        if (cutReasons & ~rig.pullStarPathCutReasons) {
+            port_log("vr: Pull Star Path %s: gravity %d, up lag %d, pivot gap %.0f, target changed %d, "
+                     "player moved %.0f, at %.0f %.0f %.0f", smoothSurface ? "smoothed" : "warp", suddenGravity, gravityLag,
+                     targetGap, cameraTargetChanged, playerStep, p.x, p.y, p.z);
+        }
+    }
+    rig.pullStarPathCutReasons = cutReasons;
+    bool cut = !rig.valid || (trackPullStarPath && playerTeleported) || (!smoothSurface && allowTargetCut && distantTarget);
+    flip = flip && !smoothSurface && !holdingGravityView && !gatewayShot && !recoveringGatewayShot;
     bool snapTurn = rig.valid && rig.pendingTurn != 0.0f;
     bool snapPitch = rig.valid && !params.staticWorld && rig.pendingPitchTurn != 0.0f;
     rig.snapped = cut || flip || snapTurn || snapPitch;
-    rig.recentUp = rig.snapped ? up : xm::normalize(rig.recentUp + (up - rig.recentUp) * blend(dt, 0.07f));
+    // Use the last gravity sample during this mission. Lag from the smooth
+    // realignment should not keep triggering a fresh hold.
+    rig.recentUp = rig.snapped || smoothSurface ? up : xm::normalize(rig.recentUp + (up - rig.recentUp) * blend(dt, 0.07f));
     if (cut) {
         if (centre) {
             target = target + up * rig.lift;
@@ -192,7 +222,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
             // Keep tracking Mario's position even while the view holds its
             // orientation. Follow him in all axes during the gravity change.
             xm::Vec3 goal = target;
-            if (!holdingGravityView && !recoveringGatewayShot) {
+            if (!holdingGravityView && !recoveringGatewayShot && !(smoothSurface && distantTarget)) {
                 xm::Vec3 d = target - rig.pivot;
                 xm::Vec3 along = flatten(d, rig.up);
                 float n = xm::length(along);
@@ -201,7 +231,7 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
             float halfLife = recoveringGatewayShot ? fmaxf(0.16f, params.posHalfLife) : params.posHalfLife;
             rig.pivot = rig.pivot + (goal - rig.pivot) * blend(dt, halfLife);
         }
-        if (params.staticWorld || holdingGravityView || gatewayShot) {
+        if (params.staticWorld || holdingGravityView || gatewayShot || rig.surfaceTurnHold > 0.0f) {
             // Only explicit turns change the orientation of the held view.
             float df = acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(fwdBeforeTurn, rig.forward))));
             rig.turnRate = dt > 0.0f ? df / dt : 0.0f;
@@ -228,13 +258,15 @@ xm::Mat4 updateRig(RigState& rig, const RigParams& params, const gpu::CameraInfo
         if (catchUp && step > maxStep && step > 1e-6f) {
             nextUp = turn(rig.up, xm::normalize(xm::cross(rig.up, nextUp)), maxStep);
         }
-        if (recoveringGatewayShot) {
+        if (recoveringGatewayShot || smoothSurface) {
             // Take the short path even when the shot and player up are
             // opposite. Blending opposite vectors can stall for many frames.
             xm::Vec3 axis = xm::cross(rig.up, up);
             float angle = acosf(fminf(1.0f, fmaxf(-1.0f, xm::dot(rig.up, up))));
             axis = xm::length(axis) > 1e-4f ? xm::normalize(axis) : rig.forward;
-            nextUp = turn(rig.up, axis, fminf(angle * blend(dt, 0.18f), 2.4f * dt));
+            float rate = smoothSurface ? params.maxCatchUpRate : 2.4f;
+            float transitionHalfLife = smoothSurface ? halfLife : 0.18f;
+            nextUp = turn(rig.up, axis, fminf(angle * blend(dt, transitionHalfLife), rate * dt));
         }
         rig.up = nextUp;
         // The yaw goes along with the up as it turns; it follows the game

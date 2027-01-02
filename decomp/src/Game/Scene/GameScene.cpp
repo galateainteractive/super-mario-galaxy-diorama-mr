@@ -722,6 +722,7 @@ void GameScene::draw3D() const {
         // dragging the galaxy spheres: shown on the flat screen, where the
         // pointer lands exactly where the player aims.
         bool domeSelect = pointerMode == StarPointerMode_SphereSelectorOnReaction || pointerMode == StarPointerMode_SphereSelectorFinger;
+        const bool cannonAiming = pointerMode == StarPointerMode_MarioLauncher;
         // The first-person view looks out through Mario's eyes: also flat.
         // Scripted transits (port_vr_transit_begin) are identified separately.
         // The tabletop fork keeps those in 3D to avoid flashing to a flat
@@ -753,10 +754,15 @@ void GameScene::draw3D() const {
             MR::isDemoPartActive("\x8d\x82\x98\x4f\x8f\x6f\x8c\xbb[\x83\x66\x83\x82]")) {
             flags |= PORT_GX_CAMERA_ROSALINA_REVEAL;
         }
-        if (!MR::isStageFileSelect() && !domeSelect && !MR::isFirstPersonCamera() && (!scriptedCamera || keepScriptedCamera)) {
+        // The cannon fires through its view's on-screen crosshair, even in
+        // immersive modes. The launcher pointer mode ends on fire or cancel.
+        if (!MR::isStageFileSelect() && !domeSelect && !cannonAiming && !MR::isFirstPersonCamera() && (!scriptedCamera || keepScriptedCamera)) {
             flags |= PORT_GX_CAMERA_DIORAMA;
         }
-        if (pointerMode <= StarPointerMode_PictureBook || domeSelect) {
+        if (cannonAiming) {
+            flags |= PORT_GX_CAMERA_CANNON_AIM;
+        }
+        if (pointerMode <= StarPointerMode_PictureBook || domeSelect || cannonAiming) {
             flags |= PORT_GX_CAMERA_POINTER_UI;
         }
         // Full conversations and the small automatic speech balloons are
@@ -786,6 +792,10 @@ void GameScene::draw3D() const {
             const GravityInfo* gravityInfo = mario->getGravityInfo();
             if (gravityInfo && gravityInfo->mGravityInstance && gravityInfo->mGravityInstance->mIsVrArrowField) {
                 flags |= PORT_GX_CAMERA_GRAVITY_ARROWS;
+            }
+            if ((flags & PORT_GX_CAMERA_DIORAMA) && !scriptedCamera && MR::isEqualStageName("StarDustGalaxy") &&
+                MR::getCurrentScenarioNo() == 1 && !port_vr_transit_host() && !MR::isPlayerDead()) {
+                flags |= PORT_GX_CAMERA_PULL_STAR_PATH;
             }
             if (MR::isOnGroundPlayer()) {
                 flags |= PORT_GX_CAMERA_GROUNDED;
@@ -829,11 +839,12 @@ void GameScene::draw3D() const {
         port_gx_camera(cam);
         // The presentation hints as they change, for the log.
         static s32 sLoggedHints = -1;
-        s32 hints = (flags & (PORT_GX_CAMERA_DIORAMA | PORT_GX_CAMERA_POINTER_UI)) | (MR::isDemoActive() ? 0x10000 : 0);
+        s32 hints = (flags & (PORT_GX_CAMERA_DIORAMA | PORT_GX_CAMERA_POINTER_UI | PORT_GX_CAMERA_CANNON_AIM)) | (MR::isDemoActive() ? 0x10000 : 0);
         if (hints != sLoggedHints) {
             sLoggedHints = hints;
             port_log("vr hints: %s, pointer %s (mode %d)%s", (flags & PORT_GX_CAMERA_DIORAMA) ? "diorama" : "flat screen",
-                     (flags & PORT_GX_CAMERA_POINTER_UI) ? "on menus" : "in the world", (int)pointerMode, MR::isDemoActive() ? ", cutscene" : "");
+                     cannonAiming ? "on the cannon screen" : (flags & PORT_GX_CAMERA_POINTER_UI) ? "on menus" : "in the world",
+                     (int)pointerMode, MR::isDemoActive() ? ", cutscene" : "");
         }
     }
 #endif

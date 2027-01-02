@@ -78,10 +78,10 @@ Nunchuk shake.
   away until he is in view again.
 - Choosing a galaxy in the observatory domes, and the first-person view,
   happen on the virtual screen.
-- So does aiming a cannon: once Mario is inside, the screen shows the
-  cannon's view. Point at the screen to move the sight (near the edges the
-  view turns), press **A** to fire, or the right trigger to climb back out.
-  The diorama returns when Mario lands.
+- Once Mario is aiming a cannon, its view opens on the virtual screen in
+  both Diorama and GalaxyQuest VR. Point at the screen to move the sight
+  (near the edges the view turns), press **A** to fire, or press the Wii Remote
+  trigger to climb back out. The previous view returns when aiming ends.
 
 ## Skipping cutscenes and dialogues
 
@@ -258,6 +258,9 @@ has no effect as things are (the 3D depth while the 3D is off) is dimmed.
   stable in GalaxyQuest VR while Bee Mario climbs a honeycomb wall or while
   Mario crosses abrupt gravity changes in the marked rooms in Good Egg,
   Battlerock and Dreadnought. The camera continues to follow Mario's position.
+  In Pull Star Path (Space Junk Galaxy, mission 1), a separate automatic
+  adjustment keeps the camera tracking Mario across surface changes and
+  gently realigns the view after abrupt gravity changes.
 - **Follow smoothing** and **Turn smoothing**: how gently the world follows
   Mario and turns with his gravity (the seconds it takes to close half the
   gap; more is gentler), 0.12 s and 0.35 s by default.

@@ -90,6 +90,12 @@ The **Camera** tab brings the turning and comfort controls together:
   Some brief transition imagery can become visible with this option off.
 - **Fixed view on gravity change** stays enabled by default in the supported
   GalaxyQuest VR gravity-arrow and honeycomb sections.
+- Space Junk Galaxy's first mission, **Pull Star Path**, also uses smoother
+  automatic camera realignment and player tracking during normal GalaxyQuest
+  VR gameplay.
+- When aiming a cannon in either Diorama or GalaxyQuest VR, the game opens
+  its aiming view on the virtual screen. The controller points at the sight,
+  and the previous immersive view resumes when aiming ends.
 
 The **Game** tab also offers **Live world during dialogue** (experimental,
 off by default), which lets scenery and enemies continue moving while Mario

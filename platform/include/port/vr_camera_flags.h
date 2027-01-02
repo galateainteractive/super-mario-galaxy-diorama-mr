@@ -5,6 +5,8 @@
 #define PORT_GX_CAMERA_RABBIT_PIPE 512
 #define PORT_GX_CAMERA_ROSALINA_REVEAL 1024
 #define PORT_GX_CAMERA_GRAVITY_ARROWS 2048
+#define PORT_GX_CAMERA_PULL_STAR_PATH 4096  // ordinary gameplay in Space Junk Galaxy, mission 1
+#define PORT_GX_CAMERA_CANNON_AIM 8192       // cannon's screen-aligned aiming view
 
 #ifdef __cplusplus
 extern "C" {

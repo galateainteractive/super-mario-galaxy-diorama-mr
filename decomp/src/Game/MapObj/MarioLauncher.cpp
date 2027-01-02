@@ -474,11 +474,8 @@ bool MarioLauncher::doAim() {
 
     MR::startStarPointerModeMarioLauncher(this);
 #ifdef TARGET_PC
-    // The cannon is aimed through its own view, by pointing at the screen:
-    // the VR layer shows that view on its screen from here until Mario
-    // lands or climbs back out.  In the diorama the player saw the cannon
-    // from outside and the sight on the HUD, with no way to tell where the
-    // shot would go.
+    // Keep tracking the cannon transit until Mario lands or climbs out.
+    // GameScene uses the launcher pointer mode to show the aiming screen.
     port_vr_transit_begin(this);
 #endif
     setNerve(GET_NERVE(MarioLauncher, MarioLauncherNrvAim));

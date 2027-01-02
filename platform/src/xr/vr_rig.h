@@ -29,6 +29,7 @@ struct RigParams {
     float gravitySnapAngle = 0.785f;         // radians (45 deg): gravity jumping this far at once snaps behind a blink
     bool holdViewOnGravityChange = false;
     bool holdGatewayShots = false;
+    bool smoothPullStarPath = false;
     float minEyeElevation = 0.17f;           // radians (10 deg): the eye above Mario's horizon; below, the up catches up
     float maxUpLag = 1.75f;                  // radians (100 deg): the up trailing further snaps behind a blink
     float maxCatchUpRate = 2.0f;             // radians per second the up turns at most while catching up
@@ -63,6 +64,8 @@ struct RigState {
     uint32_t gravityViewHold = 0;  // camera flag for the event holding the view
     uint32_t gatewayShot = 0;
     float gatewayRecovery = 0.0f;
+    float surfaceTurnHold = 0.0f;
+    unsigned pullStarPathCutReasons = 0;  // report new cut triggers without logging each frame
     // Manual orbit offset from the gravity-following basis, in radians.
     float pitch = 0.0f;
     float pitchBy = 0.0f;
